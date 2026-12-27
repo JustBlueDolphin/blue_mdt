@@ -1,6 +1,6 @@
 # Department guide
 
-**Made with AI** for the Blue-Box MDT. Department facts were checked against the ONX community wiki and supplied reference screenshots.
+**Made with AI** for the Blue-Box MDT.
 
 ## Using the guide
 
@@ -30,21 +30,17 @@ Initial seeding uses the configured job types and explicit job overrides in `con
 
 ## Profiles
 
-| Area | References |
+The guide includes 32 optional profiles. Choose a service to see suggested job titles, callsign prefixes and training requirements.
+
+| Area | Examples |
 | --- | --- |
-| Police | LSPD, Del Perro, Vinewood, Blaine County, Los Santos Sheriff, Grapeseed, Paleto Bay, Greater Elysian, Highway Patrol, State Parks and FIB |
-| Custody and support | Corrections, State Security, DPS, Public Safety Administration and Communications |
-| Medicine and rescue | Los Santos EMS, Los Santos Fire, San Andreas First Responders, State Parks Search & Rescue, Medical Authority and Psychiatric Expanse |
-| Animal care and workplace safety | Animal Care and Control, GLADGE and SLOSH |
-| Justice and legal | DOJ, District Attorney, Attorney General, BAR and Public Defenders |
-| Municipal | Mayor's Office and DMV |
+| Police | City patrol, county sheriff, highway patrol, park rangers and investigations |
+| Custody and support | Corrections, security, public safety administration and dispatch |
+| Medicine and rescue | Ambulance, fire, search and rescue, hospital and mental health services |
+| Animal care and workplace safety | Animal control, animal handling and workplace inspections |
+| Justice and legal | Courts, prosecution, bar administration and public defence |
+| Municipal | City administration and vehicle registration |
 
-The stock police, ambulance, judge and lawyer jobs have service suggestions. Local aliases cover BCSO, State Police, City Hall and Pillbox. A full matching service name takes precedence. Blue-Box uses `SASP` for State Police, so its guide opens Highway Patrol. The State Parks preset uses `PARKS` to avoid a collision. These defaults never rename a job.
+The guide matches a department by its full name first, then by short code, alias or job. The stock police, ambulance, judge and lawyer jobs have matching profiles. For example, `SASP` opens Highway Patrol and `PARKS` opens State Parks.
 
-## Sources and scope
-
-The [ONX Wiki](https://onx.fandom.com/wiki/Home) community maintains the [department index](https://onx.fandom.com/wiki/Category:Departments) and [service list](https://onx.fandom.com/wiki/List_of_Departments). This independent guide includes both historical and current service examples. Names and prefixes are reference facts. Introductory text, report prompts and editable unit ladders are local MDT material. No named wiki personnel, histories, photographs, insignia or account data are included.
-
-The [LSPD](https://onx.fandom.com/wiki/Los_Santos_Police_Department), [BCSO](https://onx.fandom.com/wiki/Blaine_County_Sheriff%27s_Office), [Corrections](https://onx.fandom.com/wiki/Department_of_Corrections) and [Communications](https://onx.fandom.com/wiki/Administration_Office_of_Public_Safety) references have different structures. [EMS](https://onx.fandom.com/wiki/Los_Santos_Emergency_Medical_Services) uses volunteer prefix V. [Fire](https://onx.fandom.com/wiki/Los_Santos_Fire_Department) uses 0 and includes FTI. The [Medical Authority](https://onx.fandom.com/wiki/San_Andreas_Medical_Authority) lists clinical specialties separately.
-
-Each entry in [services.json](../web/src/lib/services.json) includes its wiki page slug. Where a page only identified posts or lacked a rank table, the guide labels positions or suggested roles. Suggested training and unit ladders are starting points. Actual access rules, salaries, employment and the decision to issue an award remain local to your server.
+Selecting a profile leaves existing jobs, pay, permissions and staff records unchanged. Review each suggested rank and qualification against your department’s rules before saving it.

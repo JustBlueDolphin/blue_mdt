@@ -40,7 +40,7 @@ The stock package includes built assets, editable sources and a local copy of th
 
 People search can use the registered character phone number without a SIM provider. On a clean stock installation, `qbx_vehicles` supports a read-only registration check for a unique plate. Full VIN records, vehicle-linked reports and the vehicle list on citizen files require a compatible `blue_vin` resource. Specialist integrations such as Blue garage holds, loans, vehicle security and city budgets depend on their own resources. See [Feature coverage](docs/FEATURES.md) for the conditions and limits.
 
-See [the module reference](docs/MODULES.md) for integrations and [service references](docs/DEPARTMENTS.md#sources-and-scope) for the ONX community sources. This is an independent resource. Qbox, ox_lib, oxmysql, the Blue UI kit, Svelte, Yjs, Tiptap, fonts and other dependencies belong to their respective contributors. The stock ZIP includes third-party notices.
+This is an independent resource. Qbox, ox_lib, oxmysql, the Blue UI kit, Svelte, Yjs, Tiptap, fonts and other dependencies belong to their respective contributors. The stock ZIP includes third-party notices.
 
 ## Licence
 
