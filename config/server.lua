@@ -39,16 +39,20 @@ return {
     -- Pasted image URLs must be https and on one of these hosts (exact match; list each CDN hostname). false allows any https host.
     -- Returned upload URLs must pass the same allowlist.
     imageHosts = {
-        'r2.fivemanage.com', 'imgur.com', 'i.imgur.com',
+        'files.arksercdn.com', 'r2.fivemanage.com',
+        'imgur.com', 'i.imgur.com',
         'cdn.discordapp.com', 'media.discordapp.net',
     },
 
     upload = {
-        -- FiveManage key: `set blue_mdt_fivemanage_key "..."` in server.cfg (set, not setr, so it never reaches clients).
-        convar = 'blue_mdt_fivemanage_key',
-        endpoint = 'https://api.fivemanage.com/api/v3/file/base64',
-        -- Exact returned-upload host. Change explicitly if your account uses a custom CDN.
-        imageHost = 'r2.fivemanage.com',
+        -- Keep the Images or Media token private with `set blue_mdt_arkser_key "..."` in server.cfg.
+        -- Existing FiveManage installations can keep their server-only key.
+        convar = 'blue_mdt_arkser_key',
+        legacyConvar = 'blue_mdt_fivemanage_key',
+        endpoint = 'https://api.arkser.com/api/v3/file/base64',
+        -- For a custom CDN, set imageHost and include that exact host in imageHosts above.
+        imageHost = 'files.arksercdn.com',
+        legacyImageHost = 'r2.fivemanage.com',
         encoding = 'jpg',
         quality = 0.85,
         maxBytes = 4 * 1024 * 1024,

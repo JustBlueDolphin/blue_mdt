@@ -22,6 +22,7 @@
 | Capability | Coverage | Behaviour |
 | --- | --- | --- |
 | Identity | Partial | Character name, ID, mugshot, date of birth, job and permitted identifiers. A phone number can come from the current or last SIM or the character record. No editable alias directory or extra-number address book. |
+| Image storage | Optional | [Arkser and screencapture](QUICKSTART.md#optional-arkser-photo-storage) support mugshots, staff photos, evidence, cases and court attachments. Approved HTTPS links and existing FiveManage URLs also work. |
 | Priors and linked records | Included | Citizen timeline, reports, arrests and sentences, licences and warrants respect visibility. Active warrants come first. |
 | Judicial expungement | Included | An authorised justice user can hide a settled sentence with a signed reason. Authorised justice administrators can review and reverse it. No destructive history purge, refund or release from custody. |
 | Government personnel | Included | Combined DPS roster with department filters. Department-scoped edits, mapped and individual roles, separate certification and training histories, rank ladders and unit leads. |

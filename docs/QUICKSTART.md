@@ -31,9 +31,23 @@ add_ace group.admin blue_mdt.admin allow
 
 The standard key binding works with ox_lib alone. If available, start `blue_keybinds` first for grouped mappings. Stock Qbox can look up a registered plate using `qbx_vehicles` when there is no VIN registry or VIN history. A missing, stopped or unresponsive existing registry is never substituted with a less restricted one. The budget module requires `blue_city`. Budget and Dispatch start disabled. The VIN registry, garage, loan and vehicle security panels rely on their matching Blue resources. Missing providers keep related actions unavailable. People search can use the phone number from character information without a SIM table. See [Feature coverage](FEATURES.md).
 
-### Optional photos
+### Optional Arkser photo storage
 
-Staff can paste an HTTPS link from a host listed in `config/server.lua` under `imageHosts`. For **Take photo**, start `screencapture` before the MDT and set the `blue_mdt_fivemanage_key` convar using a server-only `set` in private configuration. Keep the key out of replicated variables, client files and Git. If your account has a custom CDN, include the exact returned hostname in both `upload.imageHost` and `imageHosts`. Restart the resource and test with a fictional character before taking staff or citizen photos.
+**Paste link** works without an account. The server accepts HTTPS image links from the exact hosts in `imageHosts` in [config/server.lua](../config/server.lua).
+
+To enable **Take photo**, install [screencapture](https://github.com/itschip/screencapture) and create an [Arkser workspace token](https://arkser.com/docs/quickstart) with the **Images** or **Media** scope. Put the token in your private server configuration. Use server-only `set` and keep the token out of `setr`, `sets`, client files and Git. Start each resource once, in this order.
+
+```cfg
+set blue_mdt_arkser_key "YOUR_PRIVATE_ARKSER_TOKEN"
+ensure screencapture
+ensure blue_mdt
+```
+
+**Upgrading from FiveManage** — [Arkser supports existing keys and files](https://arkser.com/blog/fivemanage-is-now-arkser). You can keep `blue_mdt_fivemanage_key`. A nonempty `blue_mdt_arkser_key` takes priority. If you maintain a local configuration, merge the new `upload` and `imageHosts` settings. Keep both `files.arksercdn.com` and `r2.fivemanage.com` for existing links. For a custom CDN, set `upload.imageHost` and add its exact hostname to `imageHosts`.
+
+Restart the resource after configuration. On a test character, open **My profile → Take photo**, wait for the preview, then reopen the profile. If the button is missing, check the character's edit permission, the capture resource and the server-only variable. For HTTP 401 or 403, check the token and its scope.
+
+The server sends the screenshot to [Arkser's image API](https://arkser.com/docs/guides/uploading-files/images) and stores the returned URL. Anyone with a public image link can view the file outside the MDT. Removing a link from a record leaves the file in Arkser. Use your workspace to manage retention.
 
 ## First department
 

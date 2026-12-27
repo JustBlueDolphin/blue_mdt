@@ -571,16 +571,19 @@ require('modules.dashboard.work').provide(module, heading, recordType, query, pe
 ## 11. Photos and uploads
 
 ```lua
-mdt.upload.purpose('evidence.photo', { permission = 'evidence.create' })
+mdt.upload.purpose('evidence.photo', { permission = 'evidence.edit' })
 ```
 
 ```svelte
 <ImageField purpose="evidence.photo" bind:value={photo} onchange={save} />
 ```
 
-The capture button shows only when the FiveManage key convar is set and `screencapture`
-is started; otherwise the player pastes an https image link. Either way the URL comes back from the server;
-store it after `mdt.validate.imageUrl(url)`. The API key never leaves the server.
+**Take photo** requires a running `screencapture` resource and a private `blue_mdt_arkser_key`
+or legacy `blue_mdt_fivemanage_key`. The server checks the registered permission and sends the
+image to [Arkser](https://arkser.com/docs/guides/uploading-files/images). The NUI receives a
+capability flag and the checked URL. Keep tokens and player identifiers out of client data and upload metadata.
+**Paste link** validates an existing HTTPS URL without uploading a copy. Check `mdt.validate.imageUrl(url)`
+and the caller's record permissions again when storing either kind of link.
 
 ## 12. The client half
 

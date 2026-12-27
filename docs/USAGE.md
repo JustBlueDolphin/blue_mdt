@@ -21,6 +21,12 @@ Choose the job you are working in Qbox and go on duty. Open **F11** or `/mdt`. C
 
 If a page is missing, check duty, the selected Qbox job, its department, your role and the enabled modules. Some jobs can read a shared record without being able to change it. Selecting a department in the directory does not switch your active job.
 
+## Add a photo
+
+Use **Take photo** on a staff profile, mugshot, evidence item, case or court filing you can edit. Frame the game view first. The tablet hides for the screenshot and returns while the file uploads. Wait for the preview, save any open form and check the photo on the record.
+
+**Paste link** accepts an approved HTTPS image. Paste the full link and press **Enter** or **Use**. Anyone with a public image URL can open it outside the MDT. **Remove** unlinks the photo from the record. Ask a storage administrator if the hosted file also needs deleting.
+
 ## Patrol officer and field supervisor
 
 1. **Dashboard** shows work for your role. Select an open warrant to check the person, photo when available and reason. Confirm before opening the file. Check the current status and expiry. A BOLO can concern a vehicle or person and has its own record.

@@ -19,6 +19,7 @@ A FiveM tablet for police, medical services, courts, defence and public administ
 | Task | Where to go |
 | --- | --- |
 | Find a colleague, edit their profile or manage a local role | **Roster**. Filter by department or choose **My department**. |
+| Add photos to profiles, evidence, cases and court filings | Choose **Take photo** with [Arkser storage](docs/QUICKSTART.md#optional-arkser-photo-storage) enabled, or **Paste link** for an approved HTTPS image. |
 | Check ranks, callsign prefixes or certification requirements | [Department guide](docs/DEPARTMENTS.md). The guide has 32 optional service profiles. |
 | Hire, promote, demote, dismiss or change a police grade's title and pay | [PD Command](modules/pd/README.md). Qbox remains responsible for employee jobs and paychecks. |
 | Record training, add a specialist unit or appoint a lead | **PD Command** or **Department training**. Use **Guide** for a draft or **Certifications** to start from scratch. |

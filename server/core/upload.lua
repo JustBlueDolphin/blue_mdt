@@ -1,9 +1,8 @@
--- Photos: a screenshot through the installed screencapture resource, uploaded
--- server-side to FiveManage. The API key stays in the convar and never leaves the server. Without the key
--- or a screenshot resource, capture is unavailable and the NUI only offers pasting an image URL.
+-- The server sends captures to Arkser. Clients receive only a capability flag and the checked image URL.
 local serverConfig = require 'config.server'
 local validate = require 'server.core.validate'
 local access = require 'server.core.access'
+local actor = require 'server.core.actor'
 
 local upload = {}
 
@@ -24,92 +23,106 @@ end
 
 ---@return string?
 local function key()
+    if type(config.endpoint) ~= 'string' or not config.endpoint:match('^https://') then return nil end
     local value = GetConvar(config.convar, '')
-    return value ~= '' and value or nil
-end
-
----@return 'screencapture'|nil
-local function screenshotResource()
-    if GetResourceState('screencapture') == 'started' then return 'screencapture' end
-
+    if not value:find('%S') and config.legacyConvar then
+        value = GetConvar(config.legacyConvar, '')
+    end
+    return value:match('^%s*([^%s%c]+)%s*$')
 end
 
 ---Whether the capture button should show.
 ---@return boolean
 function upload.available()
-    return key() ~= nil and screenshotResource() ~= nil
+    return key() ~= nil and GetResourceState('screencapture') == 'started'
 end
 
 ---@param src integer
 ---@return string? dataUri
+---@return string? error
 local function screenshot(src)
-    local resource = screenshotResource()
-    if not resource then return nil end
-
     local p = promise.new()
     local options = { encoding = config.encoding, quality = config.quality, maxWidth = 1280, maxHeight = 720 }
-
-    exports.screencapture:serverCapture(src, options, function(data) p:resolve(data) end, 'base64')
+    local ok = pcall(function()
+        exports.screencapture:serverCapture(src, options, function(data) p:resolve(data) end, 'base64')
+    end)
+    if not ok then return nil end
 
     SetTimeout(20000, function() p:resolve(nil) end)
 
     local data = Citizen.Await(p)
 
-    return type(data) == 'string' and data or nil
+    if type(data) ~= 'string' or data == '' then return nil end
+    if #data > math.ceil(config.maxBytes / 3) * 4 + 64 then return nil, 'too_large' end
+    -- Some capture builds return bare base64 or the non-standard image/jpg spelling.
+    if data:sub(1, 5) ~= 'data:' then
+        local encoding = config.encoding == 'jpg' and 'jpeg' or config.encoding
+        return ('data:image/%s;base64,'):format(encoding) .. data
+    end
+    local jpg = 'data:image/jpg;base64,'
+    if data:sub(1, #jpg) == jpg then
+        return 'data:image/jpeg;base64,' .. data:sub(#jpg + 1)
+    end
+    return data
 end
 
 ---@param body table
+---@param token string
 ---@return integer status
 ---@return table? response
-local function post(body)
+local function post(body, token)
     local p = promise.new()
 
     PerformHttpRequest(config.endpoint, function(status, text)
         p:resolve({ status, text })
     end, 'POST', json.encode(body), {
         ['Content-Type'] = 'application/json',
-        ['Authorization'] = key(),
-    })
+        ['Authorization'] = token,
+    }, { followLocation = false })
 
     SetTimeout(30000, function() p:resolve({ 0, nil }) end)
 
     local result = Citizen.Await(p)
 
-    return result[1], validate.json(result[2], nil)
+    return tonumber(result[1]) or 0, validate.json(result[2], nil)
 end
 
----Uploads a data URI (data:image/...;base64,...) to FiveManage and returns its public URL.
+---Uploads a data URI (data:image/...;base64,...) to Arkser and returns its public URL.
 ---@param dataUri string
 ---@param filename string
 ---@param metadata table?
 ---@return string? url
 ---@return string? error
 function upload.send(dataUri, filename, metadata)
-    if not key() then return nil, 'upload_unavailable' end
+    local token = key()
+    if not token then return nil, 'upload_unavailable' end
 
     local image, err = validate.imageData(dataUri, config.maxBytes)
     if not image then return nil, err end
-    local mime, raw = image.mime, image.raw
+    local ext = image.mime == 'image/jpeg' and 'jpg' or image.mime:sub(7)
+    local status, response = post({
+        base64 = dataUri,
+        filename = ('%s.%s'):format(filename, ext),
+        metadata = metadata and json.encode(metadata) or nil,
+    }, token)
 
-    local ext = mime:match('/(%w+)$') or 'jpg'
-    local body = { base64 = dataUri, filename = ('%s.%s'):format(filename, ext == 'jpeg' and 'jpg' or ext), metadata = json.encode(metadata or {}) }
-
-    local status, response = post(body)
-
-    -- The API may want bare base64 rather than a data URI.
-    if status == 400 then
-        body.base64 = raw
-        status, response = post(body)
-    end
-
-    local url = response and response.data and response.data.url
-
-    if status < 200 or status >= 300 or type(url) ~= 'string' then
-        lib.print.warn(('FiveManage upload failed (HTTP %s)'):format(status))
+    local data = type(response) == 'table' and response.data
+    local url = type(data) == 'table' and data.url
+    if status < 200 or status >= 300 or type(url) ~= 'string' or (response.status and response.status ~= 'ok') then
+        lib.print.warn(('Arkser image upload failed (HTTP %d)'):format(status))
+        if status == 401 or status == 403 then return nil, 'upload_auth' end
+        if status == 413 then return nil, 'too_large' end
+        if status == 429 then return nil, 'upload_limited' end
         return nil, 'upload_failed'
     end
 
-    if not validate.imageUrl(url, config.imageHost) then return nil, 'bad_url' end
+    -- A permitted paste host is not automatically trusted as an upload destination.
+    local trusted = (config.imageHost and validate.imageUrl(url, config.imageHost))
+        or (config.legacyImageHost and validate.imageUrl(url, config.legacyImageHost))
+    if not trusted or not validate.imageUrl(url) then
+        lib.print.warn('Arkser returned an unapproved image URL. Check upload.imageHost and imageHosts in config/server.lua.')
+        return nil, 'upload_host'
+    end
 
     return url
 end
@@ -121,9 +134,10 @@ AddEventHandler('playerDropped', function() lastCapture[source] = nil end)
 ---Takes a screenshot of the player's screen and uploads it.
 ---@param a MdtActor
 ---@param purpose string
+---@param onCaptured fun()?
 ---@return string? url
 ---@return string? error
-function upload.capture(a, purpose)
+function upload.capture(a, purpose, onCaptured)
     local def = purposes[purpose]
     if not def then return nil, 'bad_request' end
     if def.permission and not access.can(a, def.permission) then return nil, 'no_permission' end
@@ -133,10 +147,16 @@ function upload.capture(a, purpose)
     if lastCapture[a.source] and now - lastCapture[a.source] < config.cooldown then return nil, 'cooldown' end
     lastCapture[a.source] = now
 
-    local data = screenshot(a.source)
-    if not data then return nil, 'capture_failed' end
+    local data, reason = screenshot(a.source)
+    if not data then return nil, reason or 'capture_failed' end
+    if not actor.current(a) then return nil, 'session_changed' end
+    if def.permission and not access.can(a, def.permission) then return nil, 'no_permission' end
+    if onCaptured then onCaptured() end
 
-    return upload.send(data, ('mdt-%s-%d'):format((purpose:gsub('[^%w]', '-')), now),{ resource = 'blue_mdt', purpose = purpose, by = a.citizenid })
+    local filename = ('mdt-%s-%d'):format((purpose:gsub('[^%w]', '-')), now)
+    local url, err = upload.send(data, filename, { resource = 'blue_mdt', purpose = purpose })
+    if not actor.current(a) then return nil, 'session_changed' end
+    return url, err
 end
 
 function upload.checkpoint()

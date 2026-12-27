@@ -405,7 +405,11 @@ mdt.callback('upload.capture', { custom = true, reason = 'Handler authorises the
     local purpose = validate.text(data.purpose, 48)
     if not purpose then return nil, 'bad_request' end
 
-    local url, err = mdt.upload.capture(a, purpose)
+    -- Restore the tablet once the frame is captured, even if storage takes a few seconds.
+    local requestId = validate.int(data.requestId, 1, 2147483647)
+    local url, err = mdt.upload.capture(a, purpose, function()
+        if requestId then mdt.push(a.source, 'upload.captured', { requestId = requestId }) end
+    end)
     if not url then return nil, err end
 
     return { url = url }
