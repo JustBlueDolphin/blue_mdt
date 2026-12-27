@@ -1,1 +1,1 @@
-import{At as e,Ft as t,Pt as n,ht as r,p as i}from"./api.js";import{t as a}from"./Badge.js";function o(o,s){t(s,!0);{let t=e(()=>i(s.value));a(o,{get status(){return r(t)}})}n()}export{o as t};
+import{Et as e,Gt as t,Kt as n,Vt as r,p as i}from"./api.js";import{t as a}from"./Badge.js";function o(o,s){n(s,!0);{let t=r(()=>i(s.value));a(o,{get status(){return e(t)}})}t()}export{o as t};

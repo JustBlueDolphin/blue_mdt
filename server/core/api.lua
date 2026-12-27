@@ -28,6 +28,7 @@ local limits = serverConfig.limits
 
 ---@type table<string, true>
 local names = {}
+local registered = {}
 local inventory = {}
 ---@type table<string, true>
 local publicNames = {}
@@ -149,7 +150,7 @@ end
 -- Always let staff close the tablet, acknowledge notices and finish an
 -- already-authorised document save. New work waits for acknowledgement.
 local noticeExempt = {
-    ['mdt.session'] = true, ['mdt.close'] = true, ['layout.save'] = true,
+    ['mdt.session'] = true, ['mdt.close'] = true, ['layout.save'] = true, ['web.revoke'] = true,
     ['docs.leave'] = true, ['docs.update'] = true, ['docs.snapshot'] = true,
     ['bulletins.notices.pending'] = true, ['bulletins.notices.read'] = true,
     ['bulletins.notices.acknowledge'] = true,
@@ -195,7 +196,7 @@ function api.register(name, options, handler)
         names[name] = true
     end
 
-    lib.callback.register(('blue_mdt:%s'):format(name), function(src, data)
+    local function invoke(src, data)
         if not take(src, options.cost) then return { ok = false, error = 'rate_limited' } end
         if not fits(data, maxBytes) then return { ok = false, error = 'too_large' } end
         if data ~= nil and type(data) ~= 'table' then return { ok = false, error = 'bad_request' } end
@@ -220,7 +221,16 @@ function api.register(name, options, handler)
         local result = respond(name, handler, options, a, data)
         if not actor.current(a) then return { ok = false, error = 'session_changed' } end
         return result
-    end)
+    end
+    registered[name] = invoke
+    lib.callback.register(('blue_mdt:%s'):format(name), invoke)
+end
+
+-- Internal dispatch deliberately enters the exact same validation, policy and notice gates.
+function api.invoke(name, src, data)
+    local fn = registered[name]
+    if not fn then return { ok = false, error = 'bad_request' } end
+    return fn(src, data)
 end
 
 ---Callback names the NUI may call: the MDT's, and the public ones.
@@ -291,7 +301,37 @@ end
 ---@param event string
 ---@param data any
 function api.push(src, event, data)
-    if open[src] then TriggerClientEvent('blue_mdt:client:push', src, event, data) end
+    if not open[src] then return end
+    if actor.isBrowser(src) then
+        TriggerEvent('blue_mdt:web:event', src, json.encode({ action = 'push', data = { event = event, data = data } }))
+    else
+        TriggerClientEvent('blue_mdt:client:push', src, event, data)
+    end
+end
+
+function api.releaseBrowser(src)
+    if not actor.isBrowser(src) then return end
+    open[src], watched[src], buckets[src] = nil, nil, nil
+end
+
+-- The browser receives the same document envelope as client/docs.lua produces.
+local docFields = { docState = 'state', docAccess = 'canEdit', docClosed = 'reason', docReject = 'reason',
+    docPresence = 'members', docAwareness = 'update', docUpdate = 'update' }
+function api.document(event, src, room, value, meta, latent)
+    if actor.isBrowser(src) then
+        if open[src] ~= 'mdt' then return end
+        local kind = event:match('^blue_mdt:client:(%w+)$')
+        local field = docFields[kind]
+        if not field then return end
+        meta = meta or value
+        TriggerEvent('blue_mdt:web:event', src, json.encode({ action = 'doc', data = {
+            kind = kind, room = room, [field] = value, token = meta.token, policy = meta.policy,
+        } }))
+    elseif latent then
+        TriggerLatentClientEvent(event, src, 200000, room, value, meta)
+    else
+        TriggerClientEvent(event, src, room, value, meta)
+    end
 end
 
 ---Sends a live update to every open MDT whose actor passes `filter` (all when nil).
@@ -305,7 +345,7 @@ function api.broadcast(event, data, filter)
         local a = filter and actor.get(src)
 
         -- A filter can await: send only if the session it judged is still this actor (R4-1).
-        if open[src] == 'mdt' and (not filter or (a and filter(a) and open[src] == 'mdt' and actor.current(a))) then TriggerClientEvent('blue_mdt:client:push', src, event, data) end
+        if open[src] == 'mdt' and (not filter or (a and filter(a) and open[src] == 'mdt' and actor.current(a))) then api.push(src, event, data) end
     end
 end
 
@@ -318,7 +358,7 @@ end
 ---@param data any
 function api.broadcastRecord(recordType, id, event, data)
     for _, a in ipairs(api.readers(recordType, id)) do
-        if open[a.source] == 'mdt' and actor.current(a) then TriggerClientEvent('blue_mdt:client:push', a.source, event, data) end
+        if open[a.source] == 'mdt' and actor.current(a) then api.push(a.source, event, data) end
     end
 end
 ---The actors of open MDTs that may view the record now. Keep them to notify after a delete.
@@ -343,7 +383,7 @@ end
 ---@param actors MdtActor[]
 function api.pushActors(actors, event, data)
     for _, a in ipairs(actors) do
-        if open[a.source] == 'mdt' and actor.current(a) then TriggerClientEvent('blue_mdt:client:push', a.source, event, data) end
+        if open[a.source] == 'mdt' and actor.current(a) then api.push(a.source, event, data) end
     end
 end
 

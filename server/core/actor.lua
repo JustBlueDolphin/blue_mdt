@@ -29,6 +29,14 @@ local departments = require 'server.core.departments'
 
 local actor = {}
 
+-- Browsers need their own source for live document rooms, permissions, rate limits and tabs.
+-- Never reuse a player's network ID or inherit a server ACE from a browser connection.
+local browsers = {}
+
+function actor.isBrowser(src)
+    return type(src) == 'number' and src >= 1000000
+end
+
 ---@type table<integer, MdtActor>
 local cache = {}
 local listeners = {}
@@ -59,16 +67,13 @@ end
 
 ---@param src integer
 ---@return MdtActor?
-local function build(src)
-    local player = exports.qbx_core:GetPlayer(src)
-    if not player then return nil end
-
-    local data = player.PlayerData
+local function build(src, data)
     if not data.citizenid then return nil end
     local job = data.job or {}
     local grade = job.grade and job.grade.level or 0
     local onduty = job.onduty == true
     local charinfo = data.charinfo or {}
+    local browser = browsers[src]
 
     ---@type MdtActor
     local self = {
@@ -81,7 +86,10 @@ local function build(src)
         grade = grade,
         gradeLabel = job.grade and job.grade.name or '',
         onduty = onduty,
-        superadmin = isSuperAdmin(src, data.citizenid),
+        superadmin = not browser and isSuperAdmin(src, data.citizenid),
+        web = browser ~= nil,
+        gameSource = browser and browser.gameSource,
+        webDesk = browser and browser.desk == true,
         memberships = {},
         departments = {},
         member = false,
@@ -95,7 +103,8 @@ local function build(src)
             local dept = departments.get(deptId)
             if not dept then return nil end
 
-            m = { department = deptId, active = onduty or not dept.requireDuty, rank = -1, roles = {}, admin = false, viaJob = viaJob }
+            m = { department = deptId, active = onduty or not dept.requireDuty or (viaJob and self.webDesk) == true,
+                rank = -1, roles = {}, admin = false, viaJob = viaJob }
             self.memberships[deptId] = m
         end
 
@@ -148,10 +157,44 @@ local function build(src)
     return self
 end
 
+-- Only the server's authenticated browser bridge supplies these snapshots. Refreshes
+-- replace the actor if a job, grade, duty status or connection has changed.
+function actor.bindBrowser(src, data, gameSource, desk)
+    assert(actor.isBrowser(src) and data.citizenid and data.job)
+    local old = browsers[src]
+    assert(not old or old.data.citizenid == data.citizenid)
+    browsers[src] = { data = data, gameSource = gameSource, desk = desk }
+    if old and (old.gameSource ~= gameSource or old.desk ~= desk or old.data.job.name ~= data.job.name
+        or old.data.job.grade.level ~= data.job.grade.level or old.data.job.onduty ~= data.job.onduty) then
+        actor.invalidate(src)
+    end
+end
+
+function actor.unbindBrowser(src)
+    if not actor.isBrowser(src) then return end
+    browsers[src], cache[src], generations[src] = nil, nil, nil
+end
+
 ---The actor for a player, built on first use.
 ---@param src integer
 ---@return MdtActor?
 function actor.get(src)
+    if actor.isBrowser(src) then
+        local link = browsers[src]
+        if not link then return nil end
+        local data = link.data
+        if link.gameSource then
+            local player = exports.qbx_core:GetPlayer(link.gameSource)
+            local current = player and player.PlayerData
+            local job = current and current.job
+            if blocked[link.gameSource] or not job or current.citizenid ~= data.citizenid or current.license ~= data.license
+                or job.name ~= data.job.name or not job.grade or job.grade.level ~= data.job.grade.level
+                or (job.onduty == true) ~= data.job.onduty then return nil end
+        end
+        if not generations[src] then advance(src) end
+        if not cache[src] then cache[src] = build(src, data) end
+        return cache[src]
+    end
     local player = exports.qbx_core:GetPlayer(src)
     if blocked[src] then
         local b = blocked[src]
@@ -171,7 +214,7 @@ function actor.get(src)
     end
 
     local generation = generations[src] or 0
-    local built = build(src)
+    local built = build(src, player.PlayerData)
     if blocked[src] or generation ~= (generations[src] or 0) then return nil end
     cache[src] = built
 

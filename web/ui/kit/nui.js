@@ -1,4 +1,4 @@
-const resourceName = window.GetParentResourceName()
+const resourceName = window.GetParentResourceName?.()
 
 export async function fetchNui(name, data = {}) {
     const response = await fetch(`https://${resourceName}/${name}`, {

@@ -1,3 +1,4 @@
+import { storage } from './storage.js'
 // A draft contains only edits made in this character's form. Never store the response, DOM or tokens.
 import { toLocalInput } from './format.js'
 
@@ -10,7 +11,7 @@ const writes = /\.(?:create|save|update|file|issue|schedule|submit|add|edit|set|
 export function readFields(key) {
     if (memory.has(key)) return memory.get(key)
     try {
-        const saved = JSON.parse(localStorage.getItem(key))
+        const saved = JSON.parse(storage.getItem(key))
         if (Array.isArray(saved)) return new Map(saved)
     } catch { /* No disk storage. */ }
     return new Map()
@@ -20,8 +21,8 @@ export function writeFields(key, fields) {
     if (fields.size) memory.set(key, fields)
     else memory.delete(key)
     try {
-        if (fields.size) localStorage.setItem(key, JSON.stringify([...fields]))
-        else localStorage.removeItem(key)
+        if (fields.size) storage.setItem(key, JSON.stringify([...fields]))
+        else storage.removeItem(key)
         return true
     } catch { return false }
 }

@@ -34,7 +34,7 @@ mdt.doc('officer.notes', { label = 'Officer notes', record = 'officer', view = '
 
 local function onDuty(a)
     if not a.onduty or #a.departments == 0 then return false end
-    local player = exports.qbx_core:GetPlayer(a.source)
+    local player = exports.qbx_core:GetPlayer(a.gameSource or a.source)
     local data = player and player.PlayerData
     local job = data and data.job
     return job ~= nil and data.citizenid == a.citizenid and job.onduty == true and job.name == a.job

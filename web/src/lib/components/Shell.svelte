@@ -9,6 +9,8 @@
     import { newAction, startNew } from '../actions.js'
     import { status } from '../format.js'
     import AccessEditor from './AccessEditor.svelte'
+    import { website } from '../browser.js'
+    import WebAccess from './WebAccess.svelte'
     import QuickStatus from './QuickStatus.svelte'
     import Shortcuts from './Shortcuts.svelte'
     import DraftNotice from './DraftNotice.svelte'
@@ -26,7 +28,8 @@
     const current = $derived(router.tabs.find((t) => t.key === router.active))
     const activePage = $derived(current?.page)
     const staff = $derived(session.mode === 'mdt')
-    const narrow = $derived(staff && router.dock)
+    let windowWidth = $state(window.innerWidth)
+    const narrow = $derived(website ? windowWidth < 940 : staff && router.dock)
     const record = $derived(staff ? current?.tools : null)
 
     const sectionIcons = { Records: 'folder', People: 'users', Department: 'badge' }
@@ -36,6 +39,7 @@
     let dropdown = $state()
     let help = $state(false)
     let quick = $state(false)
+    let pairing = $state(false)
     let tool = $state(null)
 
     let strip = $state()
@@ -184,7 +188,9 @@
         if (key === 'escape') {
             event.preventDefault()
             if (event.repeat) return
-            return menu ? dismissMenu() : onexit()
+            if (menu) dismissMenu()
+            else if (!website) onexit()
+            return
         }
         if (moveInMenu(event)) return
         if (editing) return
@@ -206,7 +212,7 @@
     }
 </script>
 
-<svelte:window {onkeydown} onpointerdown={outsideMenu} onfocusin={outsideMenu}
+<svelte:window bind:innerWidth={windowWidth} {onkeydown} onpointerdown={outsideMenu} onfocusin={outsideMenu}
     onmousedown={mouseHistory} onmouseup={mouseHistory} onauxclick={mouseHistory} />
 
 {#snippet destination(page)}
@@ -216,7 +222,7 @@
 {/snippet}
 
 <div class="fixed inset-0 grid grid-cols-1 grid-rows-1 place-items-center">
-    <div class="tablet" class:narrow>
+    <div class="tablet" class:narrow class:website>
         <header class="bar">
             <div class="flex-none" bind:this={menuRoot}>
                 <button class="menu-button" class:on={menu} aria-label="Menu" title="All pages (M)" aria-expanded={menu}
@@ -327,15 +333,21 @@
                 <span class="flex-1"></span>
                 {#if staff}
                     <button class="top-button" aria-label="Text size: {router.reading}" title="Text size: {router.reading}. Click for {nextSize.toLowerCase()}." onclick={() => reading(nextSize)}><Icon name="text" size={20} /></button>
-                    <button class="top-button" aria-label={narrow ? 'Full view' : 'Dock right'} title={narrow ? 'Full view' : 'Dock right'} aria-pressed={narrow} onclick={dock}><Icon name="dock" size={20} /></button>
+                    {#if !website}<button class="top-button" aria-label={narrow ? 'Full view' : 'Dock right'} title={narrow ? 'Full view' : 'Dock right'} aria-pressed={narrow} onclick={dock}><Icon name="dock" size={20} /></button>{/if}
+                    {#if session.browser && !website}
+                        <button class="top-button" aria-label="Browser access" title="Browser access" onclick={() => (pairing = true)}>
+                            <Icon name="link" size={20} />
+                        </button>
+                    {/if}
                 {/if}
                 <button class="top-button" aria-label="Shortcuts" title="Shortcuts (?)" onclick={() => (help = true)}><Icon name="help" size={20} /></button>
-                <button class="top-button" aria-label="Close MDT" title="Close (Esc)" onclick={onexit}><Icon name="power" size={20} /></button>
+                <button class="top-button" aria-label={website ? 'Sign out' : 'Close MDT'} title={website ? 'Sign out' : 'Close (Esc)'} onclick={onexit}><Icon name="power" size={20} /></button>
             </aside>
         </div>
         <!-- Inside the tablet, so a docked MDT never covers the road with a dialog. -->
         {#if ui.palette && staff}<Palette />{/if}
         {#if help}<Shortcuts page={activePage} onclose={() => (help = false)} />{/if}
+        {#if pairing && session.browser && !website}<WebAccess onclose={() => (pairing = false)} />{/if}
         {#if quick && staff}<QuickStatus onclose={() => (quick = false)} />{/if}
         {#if record && tool === 'access'}<AccessEditor type={record.type} id={record.id} onclose={() => (tool = null)} />{/if}
         {#if record && tool === 'history'}<Revisions type={record.type} id={record.id} onclose={() => (tool = null)} />{/if}
@@ -360,7 +372,13 @@
         animation: rise 0.18s var(--ease);
     }
 
-    .tablet.narrow {
+    .tablet.website {
+        width: 100%;
+        height: 100%;
+        border-radius: 0;
+    }
+
+    .tablet.narrow:not(.website) {
         justify-self: end;
         margin-right: 0.8%;
         width: max(36%, 520px);
@@ -710,6 +728,18 @@
         min-width: 0;
         width: auto;
         flex: 1;
+    }
+
+    .website.narrow .find span {
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    @media (max-width: 560px) {
+        .website .find { width: 42px; flex: none; justify-content: center; }
+        .website .find span { display: none; }
+        .website .who { max-width: calc(100% - 110px); }
     }
 
     .narrow .crest {

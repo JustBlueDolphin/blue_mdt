@@ -1,5 +1,6 @@
 <script>
     import { Button } from '$kit'
+    import { website } from '$lib/browser.js'
     import { call, errorText, onPush } from '$lib/api.js'
     import { config } from '$lib/config.js'
     import { ago } from '$lib/format.js'
@@ -115,7 +116,7 @@
             {:else if profile.can.training && getPage('staff')}
                 <Button variant="subtle" onclick={() => open('staff', { citizenid: profile.citizenid })}>Training file</Button>
             {/if}
-            {#if profile.can.status && session.me?.onduty}
+            {#if !website && profile.can.status && session.me?.onduty}
                 <div class="flex max-w-full flex-wrap items-center gap-3">
                     <span class="label">My status</span>
                     <div class="w-[600px] max-w-full"><StatusPicker /></div>
@@ -124,7 +125,7 @@
         </header>
 
         {#if profile.identityOnly}
-            <p class="text-sm text-muted">Go on duty to see your full profile or change your status.</p>
+            <p class="text-sm text-muted">{website ? 'Go on duty in game to see your full profile.' : 'Go on duty to see your full profile or change your status.'}</p>
         {:else}
         <div class="cols">
             <div>

@@ -1,5 +1,6 @@
 <script>
     import { Button } from '$kit'
+    import { website } from '$lib/browser.js'
     import { call } from '$lib/api.js'
     import { open } from '$lib/router.svelte.js'
     import { can } from '$lib/session.svelte.js'
@@ -59,7 +60,7 @@
     }
 </script>
 
-{#if person.role === 'defendant' && can('sentences.create') && can('people.view')}
+{#if !website && person.role === 'defendant' && can('sentences.create') && can('people.view')}
     <Button size="sm" variant="subtle" disabled={busy} onclick={start}>Sentence</Button>
 {/if}
 {#if options}

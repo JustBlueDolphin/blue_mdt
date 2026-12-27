@@ -10,6 +10,7 @@
 
 | Capability | Coverage | Behaviour |
 | --- | --- | --- |
+| Web access | Optional | A [self-hosted staff website](BROWSER.md) pairs with a two-minute in-game code. It shares records, roles, notice gates and live documents. Dispatch, proximity and custody actions remain in FiveM. |
 | Global search | Included | Search permitted people, officers, reports, cases, laws, documents, tags and other registered records. Open forms you qualify to answer. Private application answers and review notes stay out of search. |
 | Advanced filters | Included | Page-specific filters include report status, report type, tags, authorship, department, rank, audience and dates where relevant. A tag result links to reports visible to that user. |
 | Tabs | Included | A compact menu, pinning, drag to reorder, a visible destination, history navigation and keyboard shortcuts. Up to 12 tabs. |
@@ -22,7 +23,7 @@
 | Capability | Coverage | Behaviour |
 | --- | --- | --- |
 | Identity | Partial | Character name, ID, mugshot, date of birth, job and permitted identifiers. A phone number can come from the current or last SIM or the character record. No editable alias directory or extra-number address book. |
-| Image storage | Optional | [Arkser and screencapture](QUICKSTART.md#optional-arkser-photo-storage) support mugshots, staff photos, evidence, cases and court attachments. Approved HTTPS links and existing FiveManage URLs also work. |
+| Image storage | Optional | [Arkser and screencapture](QUICKSTART.md#optional-arkser-photo-storage) support mugshots, staff photos, evidence, cases and court attachments. A paired browser can drop, paste or select files with an Arkser token on the server. Approved HTTPS links and existing FiveManage URLs also work. |
 | Priors and linked records | Included | Citizen timeline, reports, arrests and sentences, licences and warrants respect visibility. Active warrants come first. |
 | Judicial expungement | Included | An authorised justice user can hide a settled sentence with a signed reason. Authorised justice administrators can review and reverse it. No destructive history purge, refund or release from custody. |
 | Government personnel | Included | Combined DPS roster with department filters. Department-scoped edits, mapped and individual roles, separate certification and training histories, rank ladders and unit leads. |

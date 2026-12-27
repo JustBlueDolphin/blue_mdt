@@ -17,8 +17,9 @@ end
 -- Some departments accept off-duty membership. A staff notice still requires the
 -- character's current on-duty job, even if its event hasn't invalidated the actor yet.
 local function fresh(a)
+    if a and a.webDesk then return mdt.current(a) end
     if not (a and a.onduty and mdt.current(a)) then return false end
-    local player = exports.qbx_core:GetPlayer(a.source)
+    local player = exports.qbx_core:GetPlayer(a.gameSource or a.source)
     local data = player and player.PlayerData
     local job = data and data.job
     return job and data.citizenid == a.citizenid and job.onduty == true and job.name == a.job
@@ -109,7 +110,7 @@ local generation = 0
 
 local function outstanding(a, includeText)
     if not mdt.current(a) then return nil, 'session_changed' end
-    if a.superadmin or not a.onduty or #a.departments == 0 then return 0 end
+    if a.superadmin or (not a.onduty and not a.webDesk) or #a.departments == 0 then return 0 end
     if not fresh(a) then return nil, 'session_changed' end
     local ok, err = mdt.can(a, VIEW, nil, SILENT)
     if not ok then

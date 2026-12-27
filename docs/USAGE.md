@@ -4,6 +4,8 @@
 
 [Installation](QUICKSTART.md) · [Feature coverage](FEATURES.md) · [Department guide](DEPARTMENTS.md) · [Back to the README](../README.md)
 
+For browser access, select **Browser access** on the right of the in-game MDT and enter the code at the displayed address. This option appears only on servers with the [optional website](BROWSER.md) enabled. In a browser, drop a JPEG, PNG or WebP onto an editable photo field, check the preview and choose **Upload image**. Use **Sign out** when finished.
+
 ## Get oriented
 
 Choose the job you are working in Qbox and go on duty. Open **F11** or `/mdt`. Check the name and callsign in the top right. Read any required notice. Signing records your character and the version you read. The workspace is available when there are no outstanding required notices. You can still close the MDT.

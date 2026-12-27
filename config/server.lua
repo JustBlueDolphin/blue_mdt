@@ -1,6 +1,9 @@
 -- Stock Qbox release settings. Made with AI for blue_mdt.
 -- Server only. Grant blue_mdt.admin to trusted administrators in your ACE rules.
 return {
+    -- Enable with a server-only `set blue_mdt_web 1`. See docs/BROWSER.md.
+    web = { enabled = false, name = 'Public Safety MDT', port = 5215 },
+
     superAdmin = {
         ace = 'blue_mdt.admin',
         citizenids = {},
@@ -41,7 +44,6 @@ return {
     imageHosts = {
         'files.arksercdn.com', 'r2.fivemanage.com',
         'imgur.com', 'i.imgur.com',
-        'cdn.discordapp.com', 'media.discordapp.net',
     },
 
     upload = {

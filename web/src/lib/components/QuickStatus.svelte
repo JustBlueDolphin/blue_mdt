@@ -2,6 +2,7 @@
     import { onMount } from 'svelte'
     import { Button } from '$kit'
     import { call, errorText } from '../api.js'
+    import { website } from '../browser.js'
     import { config } from '../config.js'
     import { can, session } from '../session.svelte.js'
     import { toast } from '../ui.svelte.js'
@@ -43,7 +44,11 @@
 </script>
 
 <Modal draftKey="my-callsign" title="My status" width={680} {onclose}>
-    <StatusPicker />
+    {#if website}
+        <p class="text-muted">Set your duty status from the in-game MDT.</p>
+    {:else}
+        <StatusPicker />
+    {/if}
     {#if allowed}
         <div class="flex items-end gap-3">
             <TextField class="flex-1" label="Callsign" bind:value={callsign} maxlength={config.callsignLength} disabled={busy} onenter={save} />

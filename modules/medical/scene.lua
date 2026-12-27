@@ -43,6 +43,7 @@ function scene.nearby(src)
 end
 
 function scene.observe(a, cid)
+    if a.web then return { injuries = {}, bleed = 0, near = false } end
     local out = { location = location(position(a.source)), injuries = {}, bleed = 0, near = false }
     local other = mdt.sourceOf(cid)
     if not scene.distance(a.source, other) or GetResourceState('qbx_medical') ~= 'started' then return out end

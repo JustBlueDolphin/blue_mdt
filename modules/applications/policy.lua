@@ -8,7 +8,7 @@ end
 
 local function currentJob(a)
     if not a or not mdt.current(a) then return end
-    local player = exports.qbx_core:GetPlayer(a.source)
+    local player = exports.qbx_core:GetPlayer(a.gameSource or a.source)
     local data = player and player.PlayerData
     local job = data and data.job
     if job and data.citizenid == a.citizenid and job.name == a.job and job.grade

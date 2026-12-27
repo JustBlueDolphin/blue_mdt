@@ -1,6 +1,7 @@
 <script>
     import { onMount } from 'svelte'
     import { Button } from '$kit'
+    import { website } from '$lib/browser.js'
     import { call, errorText } from '$lib/api.js'
     import { close, open } from '$lib/router.svelte.js'
     import NewRecord from './NewRecord.svelte'
@@ -17,11 +18,15 @@
         } catch (err) { error = recordError(err) ?? errorText(err) }
     }
 
-    onMount(() => { if (params.call != null) start() })
+    onMount(() => { if (!website && params.call != null) start() })
 </script>
 
 {#if params.call == null}
     <NewRecord type="report" onclose={() => close(tab.key)} />
+{:else if website}
+    <div class="page">
+        <p class="text-sm text-muted">Open the MDT in game to start a report from a dispatch call.</p>
+    </div>
 {:else}
     <div class="page">
         <header class="card head">

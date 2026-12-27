@@ -74,6 +74,9 @@ function notify.send(citizenid, n)
         n.link and json.encode(n.link) or nil, protected and json.encode(protected) or nil,
     })
     invalidate(citizenid)
+    api.broadcast('notifications.changed', true, function(viewer)
+        return viewer.web and viewer.citizenid == citizenid and visible(viewer, protected)
+    end)
     local src = actor.sourceOf(citizenid)
     local a = src and actor.get(src)
     if not a or not visible(a, protected) then return end

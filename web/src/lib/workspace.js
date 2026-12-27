@@ -1,3 +1,5 @@
+import { storage } from './storage.js'
+import { website } from './browser.js'
 // Never persist record titles. A saved link is resolved under the next session's permissions.
 export function recentFirst(recent, ref) {
     return [ref, ...recent.filter(r => r.type !== ref.type || r.id !== ref.id)].slice(0, 10)
@@ -5,7 +7,7 @@ export function recentFirst(recent, ref) {
 
 export function localLayout(key, server) {
     try {
-        const disk = JSON.parse(localStorage.getItem(key))
+        const disk = JSON.parse(storage.getItem(key))
         if (Array.isArray(disk?.tabs) && (!server?.savedAt || disk.savedAt > server.savedAt)) return disk
     } catch { /* Server layout still works without browser storage. */ }
     return server ?? {}
@@ -23,11 +25,12 @@ export function snapshot(router, savedAt) {
 export function shiftStart(cid, now, fresh) {
     const key = 'blue_mdt.shift.' + cid
     try {
-        const last = Number(localStorage.getItem(key))
-        const current = !fresh && Number(sessionStorage.getItem(key))
+        const last = Number(storage.getItem(key))
+        const current = !fresh && Number(website ? storage.getItem(key + '.start') : sessionStorage.getItem(key))
         const since = current || last || now - 86400
-        sessionStorage.setItem(key, String(since))
-        localStorage.setItem(key, String(now))
+        if (website) storage.setItem(key + '.start', String(since))
+        else sessionStorage.setItem(key, String(since))
+        storage.setItem(key, String(now))
         return Math.max(0, Math.min(since, now))
     } catch { return now - 86400 }
 }

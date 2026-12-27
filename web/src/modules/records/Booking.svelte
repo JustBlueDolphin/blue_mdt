@@ -1,6 +1,7 @@
 <script>
     // What follows from a suspect's charges: one sentence and one warrant for each report.
     import { Button } from '$kit'
+    import { website } from '$lib/browser.js'
     import { call, errorText, statusText, WARRANT_STATUS } from '../people/api.js'
     import ChargeForm from '../people/ChargeForm.svelte'
     import { canProcess } from '../people/negotiations.js'
@@ -33,8 +34,8 @@
             <button class="text-left text-sm hover:underline" onclick={() => open('people-sentence', { id: s.id })}>
                 {money(s.fine)} ({s.fine_status === 'none' ? 'No fine' : statusText(s.fine_status)}), {s.jail_months} months ({statusText(s.jail_status)})
             </button>
-            {#if s.canJail && s.jail_status === 'manual_required'}<Button size="sm" disabled={busy} onclick={jail}>Apply jail</Button>{/if}
-        {:else if charges.length && canProcess(session.me) && can('sentences.create')}
+            {#if !website && s.canJail && s.jail_status === 'manual_required'}<Button size="sm" disabled={busy} onclick={jail}>Apply jail</Button>{/if}
+        {:else if !website && charges.length && canProcess(session.me) && can('sentences.create')}
             <Button size="sm" onclick={() => (form = 'sentence')}>Record sentence</Button>
         {/if}
         {#if existing.warrant}

@@ -1,6 +1,7 @@
 <script>
     import { throttledReload } from '$lib/reload.js'
     import { call, errorText, onPush } from '$lib/api.js'
+    import { website } from '$lib/browser.js'
     import { ago } from '$lib/format.js'
     import Work from './Work.svelte'
     import { open, router } from '$lib/router.svelte.js'
@@ -71,10 +72,12 @@
                 <Button variant="subtle" size="sm" onclick={() => open(training.id)}><Icon name={training.icon} size={15} />{training.title}</Button>
             {/if}
         </div>
-        <span class="label">My status</span>
-        <div class="min-w-0 max-w-full basis-[550px]"><StatusPicker /></div>
+        {#if !website}
+            <span class="label">My status</span>
+            <div class="min-w-0 max-w-full basis-[550px]"><StatusPicker /></div>
+        {/if}
         {#if getPage('report-new')}
-            {#if session.me?.departments?.some(d => d.primary && d.type === 'police')}
+            {#if !website && session.me?.departments?.some(d => d.primary && d.type === 'police')}
                 <Button variant="subtle" onclick={trafficStop}><Icon name="car" size={16} /> Traffic stop</Button>
             {/if}
             <Button onclick={() => open('report-new')}><Icon name="plus" size={16} /> New report</Button>

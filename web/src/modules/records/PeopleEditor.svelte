@@ -3,6 +3,7 @@
     // checks every citizenid and drops charges of people who are no longer suspects.
     import { call, errorText } from '$lib/api.js'
     import { Button } from '$kit'
+    import { website } from '$lib/browser.js'
     import RefChip from '$lib/components/RefChip.svelte'
     import { can } from '$lib/session.svelte.js'
     import { toast } from '$lib/ui.svelte.js'
@@ -47,7 +48,7 @@
 </script>
 
 <div class="flex flex-col gap-3" class:opacity-60={saving}>
-    {#if canEdit}
+    {#if !website && canEdit}
         <div class="flex flex-wrap gap-2">
             {#if can('people.view')}<Button size="sm" variant="subtle" disabled={saving} onclick={() => nearby ? nearby = null : find()}>{nearby ? 'Close nearby' : 'People near me'}</Button>{/if}
             {#if can('officers.view')}<Button size="sm" variant="subtle" disabled={saving} onclick={() => find(true)}>Me and my partner</Button>{/if}

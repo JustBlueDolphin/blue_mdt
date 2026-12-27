@@ -124,7 +124,8 @@
 </script>
 
 {#each columns as column, side (side)}
-    <div>
+    {#if side === 0 || column.length}
+    <div class:wide={side === 0 && !columns[1].length}>
         {#if side === 0 && error}<p class="text-sm text-danger">Your open work could not be loaded. {error}</p>{/if}
         {#if side === 0 && visible && getPage('notices')}<NoticeSummary />{/if}
         {#if side === 0 && reminders.length && training}
@@ -175,6 +176,7 @@
             </Card>
         {/each}
     </div>
+    {/if}
 {/each}
 
 <style>

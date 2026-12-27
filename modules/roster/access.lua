@@ -16,7 +16,7 @@ end
 function access.onDuty(a, deptId)
     local m = a and a.memberships[deptId]
     if not m or a.primary ~= deptId or a.onduty ~= true or m.active ~= true or m.viaJob ~= true then return false end
-    local player = exports.qbx_core:GetPlayer(a.source)
+    local player = exports.qbx_core:GetPlayer(a.gameSource or a.source)
     local data = player and player.PlayerData
     local job = data and data.job
     return job ~= nil and data.citizenid == a.citizenid and job.onduty == true and job.name == a.job

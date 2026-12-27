@@ -1,5 +1,6 @@
 <script>
     import { Button, Toggle } from '$kit'
+    import { website } from '$lib/browser.js'
     import { call, onPush } from '$lib/api.js'
     import { can, session } from '$lib/session.svelte.js'
     import { open } from '$lib/router.svelte.js'
@@ -92,11 +93,13 @@
             <Button disabled={busy || !query.trim()} onclick={lookup}>Look up vehicle</Button>
         {:else if kind === 'weapon'}
             {#if can('weapons.locate')}<Button variant="subtle" onclick={() => show('locate')}>Locate a weapon</Button>{/if}
-            {#if can('weapon.create')}<Button onclick={() => show('observe')}>Record weapon I hold</Button>{/if}
+            {#if !website && can('weapon.create')}<Button onclick={() => show('observe')}>Record weapon I hold</Button>{/if}
         {:else if kind === 'bolo' && can('bolo.create')}
             <Button onclick={() => show('bolo')}><Icon name="plus" size={16} /> New BOLO</Button>
         {/if}
-        {#if kind === 'impound'}
+        {#if website && kind === 'impound'}
+            <p class="w-full text-sm text-muted">Use the in-game MDT to release a vehicle or reconcile an impound.</p>
+        {:else if kind === 'impound'}
             <p class="w-full text-sm text-muted">Use /mdtimpound beside an empty vehicle in a lot drop-off zone. The VIN is registered automatically when permitted. The owner pays the lot and storage fees. A police hold stops collection. Staff release waives the fees.</p>
         {/if}
     </header>

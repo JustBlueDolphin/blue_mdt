@@ -1,5 +1,6 @@
 <script>
     import { Button, Toggle } from '$kit'
+    import { website } from '$lib/browser.js'
     import { call } from '$lib/api.js'
     import { ago } from '$lib/format.js'
     import { open, consumeIntent } from '$lib/router.svelte.js'
@@ -57,7 +58,7 @@
         <label class="label flex items-center gap-2">Only mine <Toggle checked={mine} onchange={(v) => (mine = v)} /></label>
         <SearchInput bind:value={query} placeholder={can('vehicle.view') ? 'Title, location, plate or number' : 'Title, location or number'} class="w-72" delay={200} onsearch={() => table?.reload(1)} />
         {#if can('reports.create')}
-            <Button variant="subtle" onclick={trafficStop}><Icon name="car" size={16} /> Traffic stop</Button>
+            {#if !website}<Button variant="subtle" onclick={trafficStop}><Icon name="car" size={16} /> Traffic stop</Button>{/if}
             <Button onclick={() => (creating = true)}><Icon name="plus" size={16} /> New report</Button>
         {/if}
         <div class="flex w-full flex-wrap gap-3">

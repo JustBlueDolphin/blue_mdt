@@ -14,12 +14,16 @@ A FiveM tablet for police, medical services, courts, defence and public administ
 4. On first start, check migration and seeding messages. **Management → Department** lists job mappings. **Roles** maps existing job grades to MDT roles. Use **Permissions** to review the access a rank receives before putting the service on duty.
 5. Open the tablet with **F11** or `/mdt`. The [quick start](docs/QUICKSTART.md) covers the build for this distribution.
 
+## Optional self-hosted website
+
+The in-game MDT works with the website switched off, which is the default. To try the site on the server computer, add `set blue_mdt_web 1` before `ensure blue_mdt`. In F11, open **Browser access** and get a one-time code. Follow the [browser guide](docs/BROWSER.md) to give staff an HTTPS address, choose offline access or enable drag-and-drop photos.
+
 ## Working a shift
 
 | Task | Where to go |
 | --- | --- |
 | Find a colleague, edit their profile or manage a local role | **Roster**. Filter by department or choose **My department**. |
-| Add photos to profiles, evidence, cases and court filings | Choose **Take photo** with [Arkser storage](docs/QUICKSTART.md#optional-arkser-photo-storage) enabled, or **Paste link** for an approved HTTPS image. |
+| Add photos to profiles, evidence, cases and court filings | With [Arkser storage](docs/QUICKSTART.md#optional-arkser-photo-storage), use **Take photo** in game or drop, paste or choose a file in the browser. **Paste link** accepts approved HTTPS images. |
 | Check ranks, callsign prefixes or certification requirements | [Department guide](docs/DEPARTMENTS.md). The guide has 32 optional service profiles. |
 | Hire, promote, demote, dismiss or change a police grade's title and pay | [PD Command](modules/pd/README.md). Qbox remains responsible for employee jobs and paychecks. |
 | Record training, add a specialist unit or appoint a lead | **PD Command** or **Department training**. Use **Guide** for a draft or **Certifications** to start from scratch. |

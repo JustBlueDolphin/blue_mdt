@@ -31,9 +31,13 @@ add_ace group.admin blue_mdt.admin allow
 
 The standard key binding works with ox_lib alone. If available, start `blue_keybinds` first for grouped mappings. Stock Qbox can look up a registered plate using `qbx_vehicles` when there is no VIN registry or VIN history. A missing, stopped or unresponsive existing registry is never substituted with a less restricted one. The budget module requires `blue_city`. Budget and Dispatch start disabled. The VIN registry, garage, loan and vehicle security panels rely on their matching Blue resources. Missing providers keep related actions unavailable. People search can use the phone number from character information without a SIM table. See [Feature coverage](FEATURES.md).
 
+### Optional self-hosted website
+
+The website is disabled by default. To use it, add `set blue_mdt_web 1` before `ensure blue_mdt` and restart with the new settings applied. Open [the loopback site](http://127.0.0.1:5215) on the server computer and pair from **F11 → Browser access**. For remote users, follow [the HTTPS and pairing guide](BROWSER.md). The tablet needs no web configuration.
+
 ### Optional Arkser photo storage
 
-**Paste link** works without an account. The server accepts HTTPS image links from the exact hosts in `imageHosts` in [config/server.lua](../config/server.lua).
+For file uploads in the [optional website](BROWSER.md#drop-a-photo-into-a-record), configure the server token below. The website can upload files without `screencapture`. **Paste link** works without a storage account. The server accepts HTTPS image links from the exact hosts in `imageHosts` in [config/server.lua](../config/server.lua).
 
 To enable **Take photo**, install [screencapture](https://github.com/itschip/screencapture) and create an [Arkser workspace token](https://arkser.com/docs/quickstart) with the **Images** or **Media** scope. Put the token in your private server configuration. Use server-only `set` and keep the token out of `setr`, `sets`, client files and Git. Start each resource once, in this order.
 
@@ -61,7 +65,7 @@ The tablet can rename existing police grades and change the amount Qbox pays eac
 2. Open **Roster** as a service member, then check **Management → Department** as an administrator. Verify jobs, bosses, grade mappings and the intended sharing rules. Keep **Permissions → Everyone** empty until you have tested department access.
 3. Create a test report in your staging database. Confirm a role with read-only access can see it and a different service without sharing cannot. Check **Permissions → Categories** before granting additional actions. Verify the officer and supervisor workflows with ordinary characters.
 4. Use **Applications → Manage forms** to publish a test form. Open `/law applications` as an eligible civilian. Check the receipt and reviewer feedback. A form restricted to a staff job or role should be absent for other applicants.
-5. If the menu is missing, check the server log, folder name, ACE or job mapping and duty state. If only one button is missing, review its permission or the companion resource. A plain browser displaying the built NUI cannot connect to FiveM callbacks.
+5. If the menu is missing, check the server log, folder name, ACE or job mapping and duty state. If only one button is missing, review its permission or the companion resource. For browser use, open the [configured website](BROWSER.md) and pair from F11. Opening the bundled HTML file directly cannot sign you in.
 
 ## Updating an existing server
 

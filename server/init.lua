@@ -9,6 +9,7 @@ local moduleList = require 'config.modules'
 local resource = GetCurrentResourceName()
 
 require 'server.core.callbacks'
+local browser = require 'server.core.browser'
 
 ---Loads one module: its migrations, then its server.lua. A module that fails is skipped, the rest still load.
 ---@param name string
@@ -69,6 +70,7 @@ CreateThread(function()
     require('server.core.tags').reload()
 
     mdt.ready = true
+    browser.start()
     lib.print.info(('ready with modules: %s'):format(table.concat(loaded, ', ')))
 end)
 

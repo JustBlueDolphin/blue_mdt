@@ -240,6 +240,7 @@ function units.changed(citizenid)
 end
 
 actor.onInvalidate(function(src)
+    if actor.isBrowser(src) then return end
     if not src then return units.changed() end
 
     SetTimeout(0, function()

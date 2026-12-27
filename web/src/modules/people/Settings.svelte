@@ -1,5 +1,6 @@
 <script>
     import { Button } from '$kit'
+    import { website } from '$lib/browser.js'
     import { call, errorText, onPush, statusText } from './api.js'
     import { money } from '$lib/format.js'
     import { can, session } from '$lib/session.svelte.js'
@@ -125,9 +126,13 @@
         <div class="cols">
             <div>
                 <Card title="Where fines go">
-                    {#snippet actions()}<Button size="sm" disabled={busy} onclick={save}>{busy ? 'Saving…' : 'Save'}</Button>{/snippet}
-                    <TextField label="Business job name" bind:value={destination} maxlength={64} placeholder="Nobody (the money is removed)" />
-                    <p class="text-[13px] text-dim">Police and DOJ share this account. Leave it empty and the money leaves the city. It counts for new sentences.</p>
+                    {#snippet actions()}{#if !website}<Button size="sm" disabled={busy} onclick={save}>{busy ? 'Saving…' : 'Save'}</Button>{/if}{/snippet}
+                    <TextField label="Business job name" bind:value={destination} maxlength={64} disabled={website} placeholder="Nobody (the money is removed)" />
+                    {#if website}
+                        <p class="text-[13px] text-dim">Use the in-game MDT to change where fines go.</p>
+                    {:else}
+                        <p class="text-[13px] text-dim">Police and DOJ share this account. Leave it empty and the money leaves the city. It counts for new sentences.</p>
+                    {/if}
                     {#if saved}<p role="status" class="text-sm text-success">Saved.</p>{/if}
                 </Card>
             </div>

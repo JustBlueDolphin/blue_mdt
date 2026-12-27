@@ -1,5 +1,6 @@
 <script>
     import Modal from './Modal.svelte'
+    import { website } from '../browser.js'
     import { session } from '../session.svelte.js'
     import { newAction } from '../actions.js'
 
@@ -13,9 +14,9 @@
         ...(current?.querySelector('.ProseMirror') ? [['Ctrl S', 'Save a revision']] : []),
         ...(session.mode === 'mdt' ? [['Ctrl K', 'Search anything'], ['Alt S', 'My status and callsign'], ['Alt P', 'Pin or unpin tab']] : []),
         ['Tab / Shift Tab', 'Next or previous control'], ['Enter', 'Open or choose'],
-        ['Ctrl Tab / Ctrl Shift Tab', 'Next or previous tab'], ['Ctrl W', 'Close tab'], ['M', 'All pages'],
+        ...(website ? [] : [['Ctrl Tab / Ctrl Shift Tab', 'Next or previous tab'], ['Ctrl W', 'Close tab']]), ['M', 'All pages'],
         ['Drag / Esc', 'Move a tab or cancel the move'], ['Side buttons / Alt ← →', 'Go back or forward'],
-        ['F6', 'Focus page'], ['?', 'Shortcuts'], ['Esc', 'Close dialog or MDT'],
+        ['F6', 'Focus page'], ['?', 'Shortcuts'], ['Esc', website ? 'Close dialog or menu' : 'Close dialog or MDT'],
     ])
 </script>
 

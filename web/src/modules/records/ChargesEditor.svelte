@@ -1,4 +1,5 @@
 <script>
+    import { storage } from '$lib/storage.js'
     // Charges per suspect. New charges come from the penal code (module legislation) and are stored as a copy,
     // so a later change in law never rewrites the report. Without the penal code, existing charges stay.
     import { Button } from '$kit'
@@ -16,14 +17,14 @@
     const storageKey = () => 'mdt:charges:' + session.me?.citizenid
     function savedIds() {
         try {
-            const ids = JSON.parse(localStorage.getItem(storageKey()) ?? '[]')
+            const ids = JSON.parse(storage.getItem(storageKey()) ?? '[]')
             return Array.isArray(ids) ? ids.filter((id) => typeof id === 'string').slice(0, 12) : []
         } catch { return [] }
     }
     let favourites = $state(savedIds())
     function favourite(id) {
         favourites = favourites.includes(id) ? favourites.filter((key) => key !== id) : [id, ...favourites].slice(0, 12)
-        try { localStorage.setItem(storageKey(), JSON.stringify(favourites)) } catch { /* Session only */ }
+        try { storage.setItem(storageKey(), JSON.stringify(favourites)) } catch { /* Session only */ }
         if (!query.trim()) search()
     }
     let adding = $state(null)
