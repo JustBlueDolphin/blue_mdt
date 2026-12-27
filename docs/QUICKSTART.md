@@ -1,0 +1,65 @@
+# Running blue_mdt on Qbox
+
+**Made with AI** for the Blue-Box MDT. See [third-party notices](../THIRD_PARTY_NOTICES.md) for the work of other contributors.
+
+1. Back up your database. Put the extracted `blue_mdt` folder in your resources directory, keeping the folder name.
+2. Enable OneSync. Start `oxmysql`, `ox_lib` (3.30.0 or later) and `qbx_core` before `blue_mdt`. If your ox_lib download includes `cfxlua-require`, keep that resource and start it before `ox_lib`. Use `qbx_management` to enable the hire confirmation dialog.
+3. Review [server settings](../config/server.lua) and [enabled modules](../config/modules.lua). Grant the `blue_mdt.admin` ACE only to trusted administrators. It grants access to sealed records. The stock profile contains no named administrators.
+4. Add `ensure blue_mdt` after its dependencies in your server configuration. The first start applies the included SQL migrations. Check startup output and verify seeded departments, roles and permissions.
+5. Select your service job, go on duty and open the tablet with **F11** or `/mdt`. See [How to use it](USAGE.md), [On shift](ON_SHIFT.md) and [PD Command](../modules/pd/README.md).
+
+## Example start order
+
+Keep the existing Qbox start order and database connection. Add the MDT after the dependency groups that already start on your server. Each resource should start only once. The following example shows the relative order on an individual-resource setup.
+
+```cfg
+ensure oxmysql
+# Uncomment if your ox_lib package supplies this dependency
+# ensure cfxlua-require
+ensure ox_lib
+ensure qbx_core
+ensure qbx_vehicles
+ensure qbx_management
+ensure blue_mdt
+```
+
+Use your existing trusted ACE principal for setup. The following example gives every member of `group.admin` full MDT administration. Use a narrower principal if that group includes anyone who should not read sealed material.
+
+```cfg
+add_ace group.admin blue_mdt.admin allow
+```
+
+The standard key binding works with ox_lib alone. If available, start `blue_keybinds` first for grouped mappings. Stock Qbox can look up a registered plate using `qbx_vehicles` when there is no VIN registry or VIN history. A missing, stopped or unresponsive existing registry is never substituted with a less restricted one. The budget module requires `blue_city`. Budget and Dispatch start disabled. The VIN registry, garage, loan and vehicle security panels rely on their matching Blue resources. Missing providers keep related actions unavailable. People search can use the phone number from character information without a SIM table. See [Feature coverage](FEATURES.md).
+
+### Optional photos
+
+Staff can paste an HTTPS link from a host listed in `config/server.lua` under `imageHosts`. For **Take photo**, start `screencapture` before the MDT and set the `blue_mdt_fivemanage_key` convar using a server-only `set` in private configuration. Keep the key out of replicated variables, client files and Git. If your account has a custom CDN, include the exact returned hostname in both `upload.imageHost` and `imageHosts`. Restart the resource and test with a fictional character before taking staff or citizen photos.
+
+## First department
+
+The stock configuration reads existing jobs with the types `leo`, `ems`, `doj` and `gov`. It recognises `judge` and `lawyer` by name. A job with a different type can be mapped in the configuration before first start or through **Management → Department → Jobs**. Review matching roles under **Roles**. A job grade marked `isboss` normally gets an administrator role. See the [department guide](DEPARTMENTS.md) for additional templates and the [police management guide](../modules/pd/README.md) for payroll and access rules.
+
+The tablet can rename existing police grades and change the amount Qbox pays each paycheck. It keeps the grade numbers, flags and Qbox files intact. Review payroll changes before saving. If removing the resource, restore any overrides first.
+
+## Verify the install
+
+1. Confirm that startup reaches the ready message and that the included migrations finished. No manual SQL import is needed. Leave the default module list intact for a first test.
+2. Open **Roster** as a service member, then check **Management → Department** as an administrator. Verify jobs, bosses, grade mappings and the intended sharing rules. Keep **Permissions → Everyone** empty until you have tested department access.
+3. Create a test report in your staging database. Confirm a role with read-only access can see it and a different service without sharing cannot. Check **Permissions → Categories** before granting additional actions. Verify the officer and supervisor workflows with ordinary characters.
+4. Use **Applications → Manage forms** to publish a test form. Open `/law applications` as an eligible civilian. Check the receipt and reviewer feedback. A form restricted to a staff job or role should be absent for other applicants.
+5. If the menu is missing, check the server log, folder name, ACE or job mapping and duty state. If only one button is missing, review its permission or the companion resource. A plain browser displaying the built NUI cannot connect to FiveM callbacks.
+
+## Updating an existing server
+
+Back up the resource, settings and database together. Close active editing sessions and stop the resource before replacing it. Compare the new stock configuration with your local overrides, including the optional modules and job mappings. Keep personal IDs, upload tokens and database settings outside public source control. Start the resource and review the migration messages. Completed department seeds preserve local edits. If you must roll back a schema change, restore the matching resource and database backup together.
+
+## Rebuild the editable source
+
+The ZIP already includes both builds. To change the interface or live documents, use Node.js 22.12+ and npm in the extracted `blue_mdt/web` directory.
+
+```sh
+npm ci
+npm run build
+```
+
+The build reads the local kit in `web/ui/kit` and replaces `web/build` and `server/dist/collab.js`. Restart the resource after deploying both outputs. The manifest serves only the built interface and required Lua files to players. See [the module API](MODULES.md) for the server and NUI interfaces.

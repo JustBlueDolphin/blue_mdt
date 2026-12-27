@@ -1,0 +1,3 @@
+CREATE TABLE IF NOT EXISTS blue_mdt_announce_settings (
+ department INT PRIMARY KEY, events LONGTEXT NOT NULL, updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

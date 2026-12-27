@@ -1,0 +1,206 @@
+[
+  {
+    "name": "Police recruitment",
+    "title": "Police officer application",
+    "description": "Tell us why you want to join the department. We use your character’s name and citizen ID from the MDT.",
+    "audience": "everyone",
+    "questions": [
+      {
+        "label": "How can a recruiter reach you?",
+        "kind": "short",
+        "required": true,
+        "options": []
+      },
+      {
+        "label": "Why do you want to serve as a police officer?",
+        "kind": "long",
+        "required": true,
+        "options": []
+      },
+      {
+        "label": "What would you do if another officer gave an instruction you believed was unsafe?",
+        "kind": "long",
+        "required": true,
+        "options": []
+      },
+      {
+        "label": "Which shifts could you attend?",
+        "kind": "multiple",
+        "required": true,
+        "options": [
+          "Morning",
+          "Afternoon",
+          "Evening",
+          "Overnight"
+        ]
+      },
+      {
+        "label": "Previous public service experience",
+        "kind": "long",
+        "required": false,
+        "options": []
+      }
+    ]
+  },
+  {
+    "name": "EMS recruitment",
+    "title": "Emergency medical services application",
+    "description": "Tell us about your teamwork and availability for a supervised shift.",
+    "audience": "everyone",
+    "questions": [
+      {
+        "label": "Preferred contact number",
+        "kind": "short",
+        "required": true,
+        "options": []
+      },
+      {
+        "label": "Why would you like to join EMS?",
+        "kind": "long",
+        "required": true,
+        "options": []
+      },
+      {
+        "label": "How would you coordinate with police at a busy scene?",
+        "kind": "long",
+        "required": true,
+        "options": []
+      },
+      {
+        "label": "Which role interests you most?",
+        "kind": "choice",
+        "required": true,
+        "options": [
+          "Ambulance crew",
+          "Hospital team",
+          "Either"
+        ]
+      },
+      {
+        "label": "When can you attend an induction?",
+        "kind": "date",
+        "required": false,
+        "options": []
+      }
+    ]
+  },
+  {
+    "name": "Internal promotion",
+    "title": "Promotion request",
+    "description": "Describe the responsibilities you are ready to take on and include recent work examples.",
+    "audience": "jobs",
+    "questions": [
+      {
+        "label": "Current rank and unit",
+        "kind": "short",
+        "required": true,
+        "options": []
+      },
+      {
+        "label": "Requested rank",
+        "kind": "short",
+        "required": true,
+        "options": []
+      },
+      {
+        "label": "Describe a shift where you took responsibility for a difficult decision.",
+        "kind": "long",
+        "required": true,
+        "options": []
+      },
+      {
+        "label": "What would you improve in the unit?",
+        "kind": "long",
+        "required": true,
+        "options": []
+      },
+      {
+        "label": "Relevant qualifications or completed training",
+        "kind": "long",
+        "required": false,
+        "options": []
+      }
+    ]
+  },
+  {
+    "name": "Department transfer",
+    "title": "Transfer request",
+    "description": "Request a transfer to this department. Your existing assignment stays in place until the departments complete the transfer.",
+    "audience": "jobs",
+    "questions": [
+      {
+        "label": "Current department and rank",
+        "kind": "short",
+        "required": true,
+        "options": []
+      },
+      {
+        "label": "Requested unit or assignment",
+        "kind": "short",
+        "required": true,
+        "options": []
+      },
+      {
+        "label": "Why would you like to transfer?",
+        "kind": "long",
+        "required": true,
+        "options": []
+      },
+      {
+        "label": "Have you discussed the transfer with your supervisor?",
+        "kind": "yesno",
+        "required": true,
+        "options": []
+      },
+      {
+        "label": "Preferred transfer date",
+        "kind": "date",
+        "required": false,
+        "options": []
+      }
+    ]
+  },
+  {
+    "name": "Court intake",
+    "title": "Court filing request",
+    "description": "Send the court a request for review. This intake does not create a case or set a hearing date.",
+    "audience": "everyone",
+    "questions": [
+      {
+        "label": "Type of filing",
+        "kind": "choice",
+        "required": true,
+        "options": [
+          "Civil claim",
+          "Appeal",
+          "Motion",
+          "Other request"
+        ]
+      },
+      {
+        "label": "Existing case or report number",
+        "kind": "short",
+        "required": false,
+        "options": []
+      },
+      {
+        "label": "Which parties are involved?",
+        "kind": "long",
+        "required": true,
+        "options": []
+      },
+      {
+        "label": "Summarise the matter and the action requested.",
+        "kind": "long",
+        "required": true,
+        "options": []
+      },
+      {
+        "label": "How should the clerk contact you?",
+        "kind": "short",
+        "required": true,
+        "options": []
+      }
+    ]
+  }
+]

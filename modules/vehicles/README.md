@@ -1,0 +1,92 @@
+# Vehicles and weapons - module C
+
+Owns only `modules/vehicles/` and `web/src/modules/vehicles/`. Original implementation; no ps-mdt content used. Officer mutations use checked MDT transactions, revisions and audit; garage reconciliation uses the module-bound F1 system writer described below. All external exports are guarded by resource state and pcall.
+
+## Lookups and field work
+
+On a clean Qbox setup, use **Look up vehicle** with a full registered plate. This read-only check requires `qbx_vehicles`, `vehicle.view`, `vehicle.create` and access to any registered owner. It checks that exactly one registration matches the stored vehicle properties. It creates no VIN record. A stopped VIN provider, an existing VIN registry or earlier MDT vehicle files prevent this fallback. The full VIN workflow below requires a compatible registry.
+
+Use **Look up vehicle** with a plate or VIN. Compare the displayed plate with the registration, then
+start a report or BOLO from the vehicle. The citizen profile also supports a BOLO with the person selected.
+After a plate change, search Vehicles by the full current plate or VIN. The registration and its subject
+links use the current plate. A report keeps the plate recorded at the incident.
+The vehicle panel on a report uses `vehicles.vehicle.get` with `summary: true` to show the owner,
+stolen status and BOLOs. It omits loan, security and history details. Open warrants are checked separately
+under the viewer's permissions. A failed lookup is labelled unavailable.
+
+**Record weapon I hold** records an observation. **Locate a weapon** requires an exact serial and a
+reason. A police hold also needs a reason and confirmation.
+
+## Features and permissions
+
+Vehicle acquisition uses exact registered plate or VIN. `vehicle` is an ownerless external-entity record with police-type stewards, following the core person envelope pattern. Existing department-owned imports are projected as ownerless for both envelope access and paginated SQL; their visibility, tags and ACL remain authoritative. Stolen/recovered actions require both the corresponding action permission and `vehicle.edit`. A definite VIN refusal restores the prior journal status; unknown failures retain intention.
+
+Record/reference types: `vehicle` (Vehicle/car), `bolo` (BOLO/alert), `impound` (Impound/lock), `weapon` (Weapon/shield). Each registers `.view`, `.create`, `.edit`, `.delete`, `.access`, `.seal`, `.publish`. View defaults to police/DOJ rank 0. Create defaults to police rank 0 for vehicle/weapon, police/DOJ rank 0 for bolo, and police rank 2 for impound. Edit defaults to police rank 2. Other permissions are ungranted. Changes to defaults do not remove existing database grants; Management administrators should review legacy DOJ and low-rank impound create grants. Impound creation intentionally requires impound.edit: preparing and completing its durable journal are checked updates, so create and edit defaults both use police rank 2.
+
+Additional permissions: `vehicle.stolen` and `vehicle.recovered` (police rank 1); `impound.hold` (police rank 2); `vehicle.security` (police rank 0); `vehicle.finance`, `impound.release`, `weapons.locate`, `vehicles.manage` (no default grants). Administrators grant these in Management; foundation super-admin and department-admin semantics still apply. Sharing grants read access only, not mutations.
+
+Weapon registry acquisition inspects only the officer's own ox_inventory inventory, requiring an unambiguous exact serial. Registered metadata is a display name, never a citizenid. Observations append to the indexed `blue_mdt_vehicles_owners` history in the same checked transaction. Normal view permission exposes recorded history, not a fresh server-wide location. Legacy history is preserved; the legacy current-holder field is withheld from detail replies.
+
+Live locating is a separate `weapons.locate` operation with required nonblank free-text reason. Every valid authorised attempt logs a fresh completion audit, including throttled attempts. The foundation result field is boolean (true only when a holder is returned). Details contain serial, reason, outcome (found, cached, not_found, inventory_unavailable, scan_limit, rate_limited or integration/permission failure), and the holder citizenid for found/cached results. No mutable audit table is reused. A 10-second per-actor cooldown and global in-flight lock prevent concurrent scan storms. One GetPlayersData call supplies identities; inventory checks yield every eight players and stop at 256. A serial-indexed in-memory observation table caches successful locations for 10 seconds, capped at 128 entries; it is separate from normal registry/history responses. No full-table persisted inventory JSON scan remains. Missing inventories yield an explicit unavailable result after the bounded scan; duplicate or inaccessible holders return the same not-found result. Results cover online inventories only and are point-in-time observations.
+
+## Impounds and reconciliation
+
+`/mdtimpound` checks vehicle existence/type, officer distance (six metres), routing bucket and every supported GTA seat (-1 through 15). Network ownership is not required for parked vehicles. Authoritative VIN resolves the player vehicle id. Lot drop-off zone, reason, fee and hold duration are server controlled. Options expose only lot key/label and public reason policies; command errors explain permission, drop-off-zone, identity, occupied-seat, garage-state and service failures and include the returned refusal code; unknown codes stay visible.
+
+Create/release use the same vehicle lock key. Definite refusals (`occupied`, `state`, `busy`, `wrong_type`, `invalid`, `vetoed`, `no_lot`, `no_vehicle`, `not_staff`, `not_impounded`, trust/resource-unavailable and other explicit refusal codes) become `failed`. Only unknown responses/exceptions retain `needs_review`. Failed validation after preparation attempts a checked transition to `failed`. If authority was revoked during that await, checked persistence can itself refuse the transition: the intention remains pending for an authorised manager; this module never bypasses a revoked permission.
+
+Before blocking another seizure, and when opening an impound detail, GetVehicleStatus reconciles unsettled records even across departments or read-only sharing. Stored/out and not_found (deleted/scrapped) garage rows are settled; impounded, quarantined, transition and unknown states remain busy. Transition returns busy only for this attempt; there is no sticky cache, so retry after the garage operation finishes. Read-only viewers receive the settled record and stopped estimate clock.
+
+F1 landed during this fix round. Reconciliation captures the module-bound mdt.system() writer at load time. Its check reloads the record and verifies the garage state under the foundation record lock. A fixed-field expected-status/vehicle-id CAS sets released (or failed with externalError=reconciled_not_held when a pending or needs_review seizure was never held by garages), releasedAt and reconciled; callback input cannot select its fields or status. The system writer preserves ownership, ACL, tags and seals, invalidates policy and records its foundation system audit. The module adds a system revision and system:reconcile audit with nil actor, plus a change broadcast. The supplied officer never needs edit rights on the old record. There is no module-local mutation exception.
+
+A holder of vehicles.manage plus record edit rights can resolve an unsettled record with a required reason and fresh garage-status check. Missing garage rows allow failed/released; transition and quarantine remain busy. No external effect is retried automatically. A garage removed=true result records failed with externalError=removed_unregistered rather than an active impound.
+
+Successful MDT seizure closes up to 50 matching editable BOLOs. Every other impound (lot staff, tow drivers) closes them too, through the garages `afterImpound` hook (below). Foreign/sealed records retain protections. Editing a BOLO merges its payload so resolution markers survive. `bolos.open` uses one permission-filtered COUNT, without fetching/auditing a discarded page.
+
+## Phase 2.5 (build B)
+
+- **VIN history** reads as sentences (`history.js`): registration, dealer and private sales with price, the buyer as a person chip (blue_vin now records `to`), transfers, impounds (lot, officer, reason), owner collection with the amount paid, staff release, papers, plate changes, stolen/recovered, restamps.
+- **Security** (`vehicle.security`): GPS tracker, alarm tier, immobiliser and jammer from blue_vehiclekeys `GetVehicleSecurity`. Unavailable shows as unavailable.
+- **Loan** (`vehicle.finance`, nobody by default, each view audited): blue_dealerships `GetFinance`. "No loan" only when the export answered; an unavailable export is never shown as no loan. blue_dealerships has no code that creates loans yet, so today every vehicle shows no loan.
+- **Impound and police hold**: with `impound.view` the vehicle page shows an impounded car's lot, reason, officer and what the owner pays to collect (garages `GetImpound`). `vehicles.impound.hold` sets or lifts the hold in blue_garages (`SetPoliceHold`) with the officer and a required reason; it needs `impound.hold` and `vehicle.edit` on the vehicle (never through sharing), saves a revision and an audit row and pushes `vehicles.changed`. While held the owner can't collect and lot staff can't release; an MDT release answers `police_hold` and the impound record stays active. A hold asked for during a collection wins (garages refunds and keeps the car); one that arrives as the collection commits answers `too_late`, and the page says so. Revision history of a scratched (or unreadable) vehicle is withheld through the record type's `hideRevisions`. `blue_vin:stolenChanged` takes only the VIN: the status is read from `IsStolen`, only a stolen record becomes recovered, and the note stored is always `blue_vin`. BOLO announcements pass the VIN as a function that announce resolves at delivery.
+- **Storage is billed** by blue_garages when the owner collects: lot fee + daily storage, capped, both set in game on the /garageadmin Settings page (`impoundStorageDaily`, `impoundStorageCap`). The impound page shows the garage's live charge while the car is in the lot. The MDT keeps no rates of its own any more (the `reasons` table has only the lot fee and hold hours); administrative release still waives everything.
+- **BOLOs close on any impound**: the module registers a garages `afterImpound` hook at load and again whenever blue_garages starts. The hook only starts a thread; the thread finds the car's open BOLOs (up to 50, any department) and closes each through the module's system writer after re-checking that garages holds the car, with `resolvedBy` = the MDT impound id or the garage operation id, a system revision, a `system:impound` audit and a push.
+- **blue_vin events**: `blue_vin:stolenChanged` (from `/vinstolen` and other scripts) sets an existing MDT vehicle record to `stolen`/`recovered`, and `blue_vin:scratched` to `scratched`, both through the system writer after re-reading blue_vin (a spoofed event changes nothing). Changes the MDT made itself (`via = 'blue_mdt'`) are left to its own callback. System revisions carry the status only, never the title (which holds the VIN). Records are never created from an event.
+
+## Dispatch and the vehicle page (25 December 2026)
+
+- `exports.blue_mdt:ActiveBolos()` (`dispatch.lua`): open BOLOs as `id, text, created` and `plate, model` or `name`. Restricted, sealed and protected ones are left out.
+- `exports.blue_mdt:PlateFlags(plate)`: `{ owner?, flags }` with red `warrant` and amber `licence` rows. One indexed read per plate.
+- Both answer the server only. The caller decides who sees the result.
+- `vehicle.get` also returns `ownedBy` (the department that a garage car is assigned to, so it never shows "Unregistered owner"), `smog` (band from blue_mechanic, only for registered cars) and `bolos` (open ones the viewer may read).
+
+## Registrations and integrations
+
+Callbacks (all prefixed `vehicles.`):
+
+- `impound.hold`: impound.hold + vehicle.edit on the vehicle, required reason to set.
+- `{vehicle,bolo,impound,weapon}.list`: corresponding view, server pagination/sqlFilter.
+- `{vehicle,bolo,impound,weapon}.get`: corresponding view, record policy rechecked after reads. Impound get may reconcile with the F1 system writer and therefore is not read-only.
+- `lookup`: vehicle.create and vehicle.view, explicit acquisition.
+- `stolen`, `recovered`: vehicle action and vehicle.edit on the record.
+- `bolo.save`: custom create/edit policy with subject view; `bolo.delete`: bolo.delete.
+- `impound.options`: impound.view; `impound.create`: create + edit; `impound.release`: release + edit.
+- `impound.resolve`: vehicles.manage + record edit, validated reason/status.
+- `weapon.observe`: weapon.create, or weapon.edit on an existing record.
+- `weapon.locate`: weapons.locate, required reason, final permission recheck and people.view on the resulting holder.
+
+All read-only callbacks declare `read = true`; ingestion, audited locating and reconciliation callbacks are mutations. Document type: `bolo.notes` with bolo.view/edit. Dashboard provider: `bolos.open`. Push: `vehicles.changed` (type/id only); both page components subscribe and reload matching records. Lists/details are lazy routes in a Vehicles nav section at orders 600-603, after dashboard 10, roster 300 and officer 310 and outside Department 300-399. No exports. Command: `/mdtimpound`.
+
+blue_vin: GetVinByPlate, GetRecord, GetHistory(public=false), IsStolen, GetEntityVin, GetVin (BOLO matching only, never shown), ReportStolen, MarkRecovered, events `blue_vin:stolenChanged` and `blue_vin:scratched`. blue_garages: GetImpoundLots, GetVehicleStatus, ImpoundVehicle, ReleaseImpound with the real officer source, GetImpound, SetPoliceHold, RegisterHook('afterImpound'). blue_vehiclekeys: GetVehicleSecurity. blue_dealerships: GetFinance. ox_inventory: GetInventoryItems. qbx_core: GetPlayersData. Existing trusted-resource settings already include blue_mdt; no integration configs were edited.
+
+## Known limits
+
+The current garage ImpoundVehicle contract requires a lot drop-off zone. Scene seizure needs a garage-owned export with the same validation and durable operation guarantees; this module cannot safely bypass that contract. UI and instructions explicitly say lot drop-off zone.
+
+blue_vin SearchRecords accepts one exact VIN or a paginated plate filter, not an arbitrary set of VINs. It cannot safely batch an MDT page. A cached scratched flag would expose freshly scratched identities until refreshed. Live GetRecord redaction therefore remains (bounded by page size, at most 50 calls); counts may include entries withheld after scratching. A garage/VIN resource change is outside scope. A true batch visibility/title export is requested below. Exact acquisition and searches of existing MDT entries remain supported; partial external plate discovery is deferred.
+
+VIN dates use created_unix; weapon history explicitly selects UNIX_TIMESTAMP(observed_at). Module-local date normalisation additionally handles formatted provider strings and millisecond timestamps. Vehicle history is the latest 50 provider events; weapon history pages in groups of 25. Displayed plate outside seizure is a labelled officer observation. Arbitrary stash/evidence inventory observations are not implemented. Previously learned identifiers cannot be revoked retroactively.
+
+Vehicle envelopes use the batch envelopes(ids) hook with one id-only SELECT, avoiding per-row LONGTEXT loads (n5). Locate results reuse the person RefChip; dev record labels/icons match production and manage controls reflect vehicles.manage plus impound.edit (n8). n4 is resolved by the system transition for read-only viewers rather than a display-only annotation.
+
+Made with AI.

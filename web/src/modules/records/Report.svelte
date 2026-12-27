@@ -1,0 +1,296 @@
+<script>
+    import { Button } from '$kit'
+    import { call, errorText, onPush } from '$lib/api.js'
+    import { ago, dateTime, toLocalInput } from '$lib/format.js'
+    import { close, open, setTitle } from '$lib/router.svelte.js'
+    import { autosave } from '$lib/autosave.js'
+    import { recordDetails } from '$lib/details.svelte.js'
+    import SaveState from '$lib/components/SaveState.svelte'
+    import { can, session } from '$lib/session.svelte.js'
+    import { confirm, toast } from '$lib/ui.svelte.js'
+    import { flushEditors } from '$lib/editorLifecycle.js'
+    import Location from './Location.svelte'
+    import VehicleCheck from './VehicleCheck.svelte'
+    import CourtLinks from '../courts/CourtLinks.svelte'
+    import Backlinks from '$lib/components/Backlinks.svelte'
+    import Card from '$lib/components/Card.svelte'
+    import Icon from '$lib/components/Icon.svelte'
+    import LazyPage from '$lib/components/LazyPage.svelte'
+    import Modal from '$lib/components/Modal.svelte'
+    import RecordTools from '$lib/components/RecordTools.svelte'
+    import Revisions from '$lib/components/Revisions.svelte'
+    import Select from '$lib/components/Select.svelte'
+    import TextArea from '$lib/components/TextArea.svelte'
+    import TextField from '$lib/components/TextField.svelte'
+    import TemplatePicker from './TemplatePicker.svelte'
+    import Badge from '$lib/components/Badge.svelte'
+    import ChargesEditor from './ChargesEditor.svelte'
+    import Linked from './Linked.svelte'
+    import NewRecord from './NewRecord.svelte'
+    import PeopleEditor from './PeopleEditor.svelte'
+    import Visibility from '$lib/components/Visibility.svelte'
+    import { CASE_STATUS, EVIDENCE_STATUS, fromLocalInput, kindOptions, recordError, REPORT_KINDS, REPORT_STATUS, stopOpened, watchRecords } from './common.js'
+
+    const loadEditor = () => import('$lib/components/editor/Editor.svelte')
+
+    let { params = {}, tab } = $props()
+
+    let report = $state(null)
+    let error = $state(null)
+    let reviewing = $state(null)
+    let note = $state('')
+    let logging = $state(false)
+    let bodyHistory = $state(false)
+    let appendNarrative = $state(null)
+    const onAppendReady = append => { appendNarrative = append }
+
+    const fail = (err) => toast(recordError(err) ?? errorText(err), 'error')
+
+    const details = recordDetails((id, edits) => {
+        if ('when' in edits) {
+            edits = { ...edits, occurred: fromLocalInput(edits.when) }
+            delete edits.when
+        }
+        return call('records.reports.update', { id, ...edits })
+    }, load, fail)
+    const form = $derived(details.state.form)
+    let request = 0
+    async function load() {
+        const ticket = ++request
+        try {
+            const next = await call('records.reports.get', { id: params.id })
+            if (ticket !== request) return
+            stopOpened(next.id)
+            details.accept(next.id, { title: next.title, kind: next.kind, location: next.location ?? '', when: toLocalInput(next.occurred) }, next.can.edit)
+            report = next
+            error = null
+            setTitle(tab.key, next.title, `#${next.number} - ${REPORT_KINDS[next.kind] ?? next.kind}`)
+        } catch (err) {
+            if (ticket === request) error = errorText(err)
+        }
+    }
+
+    $effect(() => {
+        params.id
+        load()
+    })
+    $effect(() => watchRecords('report', load, () => params.id))
+    $effect(() => onPush('people.changed', ({ id }) => {
+        if (Object.values(report?.bookings ?? {}).some((b) => b.sentence?.id === id || b.warrant?.id === id)) load()
+    }))
+
+    const suspects = $derived(report ? report.people.filter((p) => p.role === 'suspect').map((p) => p.citizenid) : [])
+
+    async function step(name, data = {}) {
+        try {
+            await call(name, { id: report.id, ...data })
+            await load()
+            return true
+        } catch (err) {
+            fail(err)
+            return false
+        }
+    }
+
+    let processing = $state(false)
+    let checkingCar = $state(false)
+    let nextReport = $state(null)
+    async function addCar() {
+        if (checkingCar || !report?.can.edit) return
+        const { id, vehiclePlate } = report
+        const generation = session.generation
+        checkingCar = true
+        try {
+            if (vehiclePlate && !await confirm({
+                title: 'Replace the vehicle on this report?',
+                body: `This replaces ${vehiclePlate} with the plate of the car in front of you. The report can hold one vehicle.`,
+                confirm: 'Replace vehicle',
+            })) return
+            if (generation !== session.generation || id !== report?.id || !report.can.edit || vehiclePlate !== report.vehiclePlate) return
+            await step('records.reports.front')
+        } finally { checkingCar = false }
+    }
+
+    async function submit() {
+        if (processing) return
+        processing = true
+        try {
+            if (!await details.save()) return
+            await flushEditors(tab.key)
+            if (await step('records.reports.submit')) toast('Submitted for approval', 'success')
+        } catch {
+            toast('Wait for the narrative to finish saving before submitting.', 'error')
+        } finally { processing = false }
+    }
+
+    async function review() {
+        if (processing) return
+        processing = true
+        const action = reviewing
+        if (await step('records.reports.review', { decision: action, note })) {
+            toast(action === 'approve' ? 'Approved' : action === 'return' ? 'Returned to the author' : 'Reopened', 'success')
+            reviewing = null
+            note = ''
+            nextReport = null
+            if (action === 'approve') {
+                const page = await call('records.reports.list', { status: 'submitted', reviewable: true, perPage: 1 }).catch(() => null)
+                nextReport = page?.rows[0] ?? null
+            }
+        }
+        processing = false
+    }
+
+    async function remove() {
+        if (!(await confirm({ title: `Delete report #${report.number}?`, body: 'The report, its people, charges and links are removed. The audit log keeps a record of the deletion.', confirm: 'Delete', danger: true }))) return
+        try {
+            await call('records.reports.delete', { id: report.id })
+            toast('Report deleted', 'success')
+            close(tab.key)
+        } catch (err) {
+            fail(err)
+        }
+    }
+
+    const linkEvidence = (item, linked = true) => step('records.evidence.link', { id: item.id, type: 'report', recordId: report.id, linked }).then(() => {})
+    const linkCase = (item, linked = true) =>
+        call('records.cases.link', { id: item.id, reportId: report.id, linked }).then(load).catch(fail)
+</script>
+
+<div class="page">
+    {#if error}
+        <p class="text-sm text-danger">{error} <button class="underline" onclick={load}>Try again</button></p>
+    {:else if !report}
+        <p class="text-sm text-dim">Loading…</p>
+    {:else}
+        <header class="card head">
+            <div class="min-w-0 flex-1">
+                <h1 class="truncate" title={report.title}>{report.title}</h1>
+                <div class="facts">
+                    <Badge status={REPORT_STATUS[report.status]} />
+                    <Visibility value={report.visibility} />
+                    <span>#{report.number}</span>
+                    <span>{REPORT_KINDS[report.kind] ?? report.kind}</span>
+                    {#if report.department}<span>{report.department.short}</span>{/if}
+                    <span>By {report.authorName ?? 'unknown'}, {ago(report.created)}</span>
+                    {#if report.reviewedByName && report.status !== 'draft'}<span>{report.status === 'approved' ? 'Approved' : 'Reviewed'} by {report.reviewedByName}</span>{/if}
+                </div>
+            </div>
+            <div class="flex flex-wrap gap-2">
+                {#if report.can.delete}<Button variant="danger" onclick={remove}><Icon name="trash" size={16} /> Delete</Button>{/if}
+                {#if report.can.reopen}<Button variant="subtle" onclick={() => (reviewing = 'reopen')}>Reopen</Button>{/if}
+                {#if report.can.return}<Button variant="subtle" onclick={() => (reviewing = 'return')}>Return</Button>{/if}
+                {#if report.can.approve}<Button onclick={() => (reviewing = 'approve')}><Icon name="check" size={16} /> Approve</Button>{/if}
+                {#if report.can.submit}<Button disabled={processing} onclick={submit}><Icon name="check" size={16} /> Submit</Button>{/if}
+            </div>
+        </header>
+
+        {#if report.status === 'approved' && nextReport}
+            <div class="notice flex items-center gap-3" style="--tone: var(--tone-green)">
+                <span class="min-w-0 flex-1 truncate">Next for review • #{nextReport.number} {nextReport.title}</span>
+                <Button size="sm" variant="subtle" onclick={() => open('report', { id: nextReport.id })}>Review next</Button>
+            </div>
+        {/if}
+        {#if report.status === 'returned' && report.reviewNote}
+            <div class="notice flex-none" style="--tone: var(--tone-red)">
+                <p class="font-semibold">Returned by {report.reviewedByName ?? 'an approver'}</p>
+                <p class="mt-0.5 whitespace-pre-line">{report.reviewNote}</p>
+            </div>
+        {/if}
+
+        <div class="cols">
+            <div>
+                <Card title="Details">
+                    {#snippet actions()}{#if report.can.edit}<SaveState {details} />{/if}{/snippet}
+                    {#if report.status === 'approved'}
+                        <p class="flex items-center gap-2 text-sm text-muted"><Icon name="lock" size={14} /> Approved and locked{report.can.reopen ? '. Reopen it to change it.' : '.'}</p>
+                    {:else if report.status === 'submitted'}
+                        <p class="flex items-center gap-2 text-sm text-muted"><Icon name="lock" size={14} /> Locked until it is approved or returned.</p>
+                    {/if}
+                    <div class="contents" use:autosave={details.save}>
+                        <TextField label="Title" bind:value={form.title} maxlength={160} disabled={!report.can.edit} />
+                        <div class="grid grid-cols-2 gap-3">
+                            <Select label="Type" bind:value={form.kind} options={kindOptions} disabled={!report.can.edit} />
+                            <TextField label="Occurred" type="datetime-local" bind:value={form.when} disabled={!report.can.edit} />
+                        </div>
+                        <Location bind:value={form.location} disabled={!report.can.edit} onlocate={details.save} />
+                    </div>
+                </Card>
+
+                <Card title="People" count={report.people.length} open={report.can.edit || report.people.length > 0}>
+                    <PeopleEditor id={report.id} people={report.people} canEdit={report.can.edit} onsaved={load} />
+                </Card>
+
+                {#if report.callId || report.vehiclePlate || (report.can.edit && can('vehicle.view'))}
+                    <Card title={report.callId ? 'Call and vehicle' : 'Vehicle'}>
+                        {#snippet actions()}
+                            {#if report.can.edit && can('vehicle.view')}<Button size="sm" variant="subtle" disabled={checkingCar} onclick={addCar}>{report.vehiclePlate ? 'Replace with car in front' : 'Add car in front'}</Button>{/if}
+                        {/snippet}
+                        {#if report.callId}
+                            <button class="row" onclick={() => open('dispatch-call', { id: report.callId })}>
+                                <Icon name="radio" size={16} class="text-dim" />
+                                <span class="min-w-0 flex-1 truncate text-sm font-semibold">Call #{report.callId}</span>
+                                <span class="text-[13px] text-muted">{report.callCode}</span>
+                            </button>
+                        {/if}
+                        {#if report.vehiclePlate}
+                            <VehicleCheck plate={report.vehiclePlate} model={report.vehicleModel} />
+                        {:else if !report.callId}
+                            <p class="text-sm text-dim">No vehicle added. Stand behind it and press Add car in front.</p>
+                        {/if}
+                    </Card>
+                {/if}
+            </div>
+
+            <div>
+                <Card title="Narrative" class="fill">
+                    {#snippet actions()}
+                        {#if report.can.edit && can('report_templates.view')}<TemplatePicker append={appendNarrative} />{/if}
+                        <button class="label px-1 hover:text-text" onclick={() => (bodyHistory = true)}>Text history</button>
+                    {/snippet}
+                    {#key report.can.edit}
+                        <LazyPage load={loadEditor} owner={tab.key} doc="report.body" id={report.id} {onAppendReady} readonly={!report.can.edit} minHeight={220} class="flex-1"
+                            placeholder="What happened, in order. @ names a person, # links a record." />
+                    {/key}
+                </Card>
+            </div>
+
+            <div>
+                <Card title="Charges" count={report.charges.length} open={report.can.edit || report.charges.length > 0}>
+                    <ChargesEditor id={report.id} bookings={report.bookings} {suspects} charges={report.charges} canEdit={report.can.edit} penalCode={report.penalCode} onsaved={load} />
+                </Card>
+
+                <Card title="Evidence" count={report.evidence.length} open={report.can.edit || report.evidence.length > 0}>
+                    {#snippet actions()}
+                        {#if report.can.edit && can('evidence.create')}<Button size="sm" variant="subtle" onclick={() => (logging = true)}><Icon name="plus" size={13} /> Log new</Button>{/if}
+                    {/snippet}
+                    <Linked type="evidence" items={report.evidence} statuses={EVIDENCE_STATUS} canAdd={report.can.edit && can('evidence.view')} canRemove={report.can.edit}
+                        onadd={(v) => linkEvidence(v)} onremove={(item) => linkEvidence(item, false)} empty="No evidence linked." />
+                </Card>
+
+                <Card title="Cases" count={report.cases.length} open={can('cases.edit') || report.cases.length > 0}>
+                    <Linked type="case" items={report.cases} statuses={CASE_STATUS} canAdd={can('cases.edit')} canRemove={can('cases.edit')}
+                        onadd={(v) => linkCase(v)} onremove={(item) => linkCase(item, false)} empty="Not part of a case." />
+                </Card>
+
+                {#if can('court.view')}<CourtLinks type="report" record={report} />{/if}
+                <RecordTools type="report" id={report.id} bind:tags={report.tags} canEdit={report.can.tags} />
+                <Backlinks type="report" id={report.id} />
+            </div>
+        </div>
+    {/if}
+</div>
+
+{#if reviewing && report}
+    <Modal title={reviewing === 'approve' ? 'Approve report' : reviewing === 'return' ? 'Return report' : 'Reopen report'} onclose={() => (reviewing = null)}>
+        <p class="text-sm text-muted">
+            {#if reviewing === 'approve'}The report is locked once approved.{:else if reviewing === 'return'}The author is notified and can change and resubmit it.{:else}The report goes back to draft.{/if}
+        </p>
+        <TextArea label={reviewing === 'return' ? 'What needs changing' : 'Note (optional)'} bind:value={note} maxlength={500} rows={4} />
+        {#snippet footer()}
+            <Button variant="subtle" onclick={() => (reviewing = null)}>Cancel</Button>
+            <Button disabled={processing || (reviewing === 'return' && !note.trim())} onclick={review}>{reviewing === 'approve' ? 'Approve' : reviewing === 'return' ? 'Return' : 'Reopen'}</Button>
+        {/snippet}
+    </Modal>
+{/if}
+{#if logging && report}<NewRecord type="evidence" link={{ type: 'report', id: report.id }} onclose={() => (logging = false)} oncreated={load} />{/if}
+{#if bodyHistory && report}<Revisions type="report.body" id={report.id} onclose={() => (bodyHistory = false)} />{/if}

@@ -1,0 +1,77 @@
+/* Maps the Blue-Box Obsidian Glass tokens in theme.css onto Tailwind utilities. */
+@import './theme.css';
+
+@theme inline {
+    --font-sans: var(--font);
+    --font-display: var(--font-display);
+    --font-pixel: var(--font-pixel);
+    --font-mono: var(--font-mono);
+
+    --color-dark-0: var(--dark-0);
+    --color-dark-1: var(--dark-1);
+    --color-dark-2: var(--dark-2);
+    --color-dark-3: var(--dark-3);
+    --color-dark-4: var(--dark-4);
+    --color-dark-5: var(--dark-5);
+    --color-dark-6: var(--dark-6);
+    --color-dark-7: var(--dark-7);
+    --color-dark-8: var(--dark-8);
+    --color-dark-9: var(--dark-9);
+
+    --color-accent: var(--accent);
+    --color-accent-hover: var(--accent-hover);
+    --color-accent-light: var(--accent-light);
+    --color-accent-8: var(--accent-8);
+    --color-accent-15: var(--accent-15);
+    --color-accent-25: var(--accent-25);
+    --color-accent-40: var(--accent-40);
+
+    --color-success: var(--green);
+    --color-success-dark: var(--green-dark);
+    --color-danger: var(--red);
+    --color-danger-dark: var(--red-dark);
+    --color-yellow: var(--yellow);
+    --color-frame-light: var(--frame-light);
+    --color-frame-mid: var(--frame-mid);
+    --color-frame-dark: var(--frame-dark);
+    --color-select-bar: var(--select-bar);
+    --color-line: var(--border);
+    --color-line-strong: var(--border-strong);
+    --color-text: var(--text);
+    --color-muted: var(--text-muted);
+    --color-dim: var(--text-dim);
+    --color-surface: var(--surface);
+    --color-surface-hover: var(--surface-hover);
+    --color-surface-active: var(--surface-active);
+    --color-caption: var(--caption);
+    --color-select: var(--select);
+    --color-select-text: var(--select-text);
+
+    --radius-box: var(--radius);
+    --radius-box-sm: var(--radius-sm);
+    --shadow-box: var(--shadow);
+    --shadow-frame: var(--frame);
+    --shadow-frame-sm: var(--frame-sm);
+    --shadow-inset: var(--inset);
+    --ease-box: var(--ease);
+    --ease-spring: var(--spring);
+}
+
+@utility bg-glass {
+    background: var(--glass);
+    backdrop-filter: var(--blur);
+    -webkit-backdrop-filter: var(--blur);
+}
+
+/* Frosted Obsidian Glass window */
+@utility bg-window {
+    background: var(--window);
+    backdrop-filter: var(--blur);
+    -webkit-backdrop-filter: var(--blur);
+    box-shadow: var(--frame);
+    border-radius: var(--radius);
+}
+
+@utility text-pixel-shadow {
+    text-shadow: none;
+}

@@ -1,0 +1,1 @@
+import{Ct as e,Ft as t,Pt as n,St as r,U as i,at as a,et as o,ot as s,rt as c,st as l,vt as u}from"./api.js";var d=l(`<span class="badge"> </span>`);function f(l,f){t(f,!0);var p=s(),m=r(p),h=t=>{var n=d(),r=e(n,!0);u(()=>{i(n,`--tone: var(--tone-${f.status.tone??``})`),c(r,f.status.label)}),a(t,n)};o(m,e=>{f.status&&e(h)}),a(l,p),n()}export{f as t};

@@ -1,0 +1,1 @@
+function e(e,t=2e3){let n,r=()=>{n??=setTimeout(()=>{n=null,e()},t)};return r.cancel=()=>{clearTimeout(n),n=null},r}export{e as t};

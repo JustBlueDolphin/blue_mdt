@@ -1,0 +1,54 @@
+<script>
+    // Photos of evidence or attachments of a case: thumbnails that open full size, remove, and one ImageField
+    // (take a photo or paste a link) that adds the next one. The server checks every URL.
+    import Icon from '$lib/components/Icon.svelte'
+    import ImageField from '$lib/components/ImageField.svelte'
+    import Modal from '$lib/components/Modal.svelte'
+
+    let { items = [], purpose, canEdit = false, onadd, onremove, empty = 'No photos.' } = $props()
+
+    let viewing = $state(null)
+    let round = $state(0)
+
+    function added(url) {
+        if (!url) return
+        onadd(url)
+        round++
+    }
+</script>
+
+<div class="flex flex-col gap-2">
+    {#if items.length}
+        <div class="photos">
+            {#each items as item (item.id)}
+                <div class="group relative aspect-square overflow-hidden rounded-box-sm bg-well">
+                    <button class="size-full" onclick={() => (viewing = item)} aria-label="Open photo">
+                        <img src={item.url} alt={item.label ?? ''} loading="lazy" class="size-full object-cover" />
+                    </button>
+                    {#if canEdit}
+                        <button class="absolute top-1.5 right-1.5 rounded-md bg-rail p-1 text-muted opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 hover:text-danger" aria-label="Remove photo" onclick={() => onremove(item)}><Icon name="x" size={13} /></button>
+                    {/if}
+                </div>
+            {/each}
+        </div>
+    {:else}
+        <p class="text-sm text-dim">{empty}</p>
+    {/if}
+    {#if canEdit}
+        {#key round}<ImageField {purpose} label="Add" size={72} onchange={added} />{/key}
+    {/if}
+</div>
+
+{#if viewing}
+    <Modal title={viewing.label || 'Photo'} width={900} onclose={() => (viewing = null)}>
+        <img src={viewing.url} alt={viewing.label ?? ''} class="min-h-0 w-full rounded-box-sm object-contain" />
+    </Modal>
+{/if}
+
+<style>
+    .photos {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(120px, 1fr));
+        gap: 8px;
+    }
+</style>

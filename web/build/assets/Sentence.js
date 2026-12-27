@@ -1,0 +1,1 @@
+import"./api.js";import{t as e}from"./Record.js";function t(t,n){e(t,{get params(){return n.params},get tab(){return n.tab},kind:`sentence`})}export{t as default};

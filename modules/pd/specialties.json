@@ -1,0 +1,26 @@
+[
+    {
+        "name": "FTO",
+        "description": "Field training officers mentor recruits, assess patrol skills and sign off training.",
+        "days": 0,
+        "ranks": ["Trainee", "Field Training Officer", "Senior FTO", "FTO Supervisor", "Head of FTO"]
+    },
+    {
+        "name": "Speed",
+        "description": "Speed unit officers handle traffic enforcement and high-speed pursuits.",
+        "days": 0,
+        "ranks": ["Trainee", "Speed Officer", "Senior Speed Officer", "Speed Supervisor", "Head of Speed"]
+    },
+    {
+        "name": "SWAT",
+        "description": "Special Weapons and Tactics officers respond to high-risk incidents.",
+        "days": 0,
+        "ranks": ["Trainee", "Operator", "Senior Operator", "Team Leader", "SWAT Commander"]
+    },
+    {
+        "name": "Detective",
+        "description": "Detectives investigate cases, interview witnesses and prepare evidence for court.",
+        "days": 0,
+        "ranks": ["Trainee", "Detective", "Senior Detective", "Detective Supervisor", "Head of Detectives"]
+    }
+]

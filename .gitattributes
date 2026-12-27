@@ -1,0 +1,4 @@
+* text=auto eol=lf
+*.woff2 binary
+web/build/** linguist-generated=true
+server/dist/** linguist-generated=true

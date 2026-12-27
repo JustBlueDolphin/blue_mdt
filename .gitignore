@@ -1,0 +1,11 @@
+node_modules/
+.vite/
+*.log
+.env
+.env.*
+*.local
+*.local.lua
+*.bak
+*.sql.gz
+.DS_Store
+Thumbs.db

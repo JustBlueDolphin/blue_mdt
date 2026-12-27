@@ -1,0 +1,151 @@
+/* Blue-Box UI: Obsidian Glass — frosted dark acrylic windows, hairline specular borders,
+   soft rounded corners, Plus Jakarta Sans + JetBrains Mono, calm modern hierarchy.
+   Token names match earlier kit revisions so every resource built on them follows automatically. */
+@import './fonts/fonts.css';
+
+:root {
+    /* Cool obsidian-slate neutrals. dark-0 is lightest, dark-9 darkest. */
+    --dark-0: #f8fafc;
+    --dark-1: #e2e8f0;
+    --dark-2: #cbd5e1;
+    --dark-3: #94a3b8;
+    --dark-4: #64748b;
+    --dark-5: #334155;
+    --dark-6: #1e293b;
+    --dark-7: #151b26;
+    --dark-8: #0f131c;
+    --dark-9: #090c12;
+
+    --text: #f8fafc;
+    --text-muted: #94a3b8;
+    --text-dim: #64748b;
+    --text-shadow: none;
+
+    /* Overridden at runtime by applyTheme() from ox:primaryColor / ox:primaryShade. */
+    --accent: #3b82f6;
+    --accent-hover: #2563eb;
+    --accent-light: #93c5fd;
+    --accent-8: rgba(59, 130, 246, 0.08);
+    --accent-15: rgba(59, 130, 246, 0.15);
+    --accent-25: rgba(59, 130, 246, 0.25);
+    --accent-40: rgba(59, 130, 246, 0.4);
+
+    --green: #34d399;
+    --green-dark: #059669;
+    --red: #f87171;
+    --red-dark: #dc2626;
+    --yellow: #fbbf24;
+    --orange: #fb923c;
+    --pink: #f472b6;
+    --cyan: #38bdf8;
+
+    /* Frosted obsidian windows */
+    --window: linear-gradient(180deg, rgba(20, 25, 37, 0.82) 0%, rgba(13, 17, 25, 0.86) 100%);
+    --window-flat: rgba(15, 19, 28, 0.90);
+    --glass: rgba(15, 19, 28, 0.78);
+    --blur: blur(18px) saturate(140%);
+
+    /* Hairline specular glass frame */
+    --frame-light: rgba(255, 255, 255, 0.16);
+    --frame-mid: rgba(255, 255, 255, 0.10);
+    --frame-dark: rgba(0, 0, 0, 0.45);
+    --frame: inset 0 0 0 1px rgba(255, 255, 255, 0.11), inset 0 1px 0 rgba(255, 255, 255, 0.08),
+        0 18px 40px rgba(0, 0, 0, 0.42);
+    --frame-sm: inset 0 0 0 1px rgba(255, 255, 255, 0.10), 0 8px 20px rgba(0, 0, 0, 0.32);
+    --inset: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+
+    /* Surfaces inside a window */
+    --surface: rgba(255, 255, 255, 0.045);
+    --surface-hover: rgba(255, 255, 255, 0.085);
+    --surface-active: rgba(255, 255, 255, 0.13);
+    --caption: rgba(9, 12, 18, 0.52);
+
+    /* Selection: clean frosted lift with crisp subtle border */
+    --select: #ffffff;
+    --select-text: #0f131c;
+    --select-bar: rgba(255, 255, 255, 0.13);
+
+    --border: rgba(255, 255, 255, 0.09);
+    --border-strong: rgba(255, 255, 255, 0.18);
+    --shadow: 0 18px 40px rgba(0, 0, 0, 0.42);
+    --ring: 0 0 0 2px rgba(59, 130, 246, 0.55);
+
+    --radius: 12px;
+    --radius-sm: 8px;
+    --step: cubic-bezier(0.22, 1, 0.36, 1);
+    --ease: cubic-bezier(0.22, 1, 0.36, 1);
+    --spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+
+    --font: 'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif;
+    --font-display: 'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif;
+    --font-pixel: 'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif; /* alias kept for older code */
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+}
+
+/* Layered so Tailwind utilities (and any resource's own CSS) override the reset. */
+@layer base {
+    * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+        user-select: none;
+        -webkit-tap-highlight-color: transparent;
+    }
+
+    html,
+    body,
+    #app {
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: transparent;
+        font-family: var(--font);
+        font-size: 14px;
+        color: var(--text);
+        -webkit-font-smoothing: antialiased;
+        font-variant-numeric: tabular-nums;
+    }
+
+    input,
+    textarea,
+    button,
+    select {
+        font: inherit;
+        color: inherit;
+    }
+
+    input,
+    textarea {
+        user-select: text;
+    }
+
+    button {
+        border: 0;
+        background: none;
+        cursor: pointer;
+    }
+
+    ::-webkit-scrollbar {
+        width: 5px;
+        height: 5px;
+    }
+
+    ::-webkit-scrollbar-thumb {
+        background: rgba(255, 255, 255, 0.18);
+        border-radius: 999px;
+    }
+
+    ::-webkit-scrollbar-thumb:hover {
+        background: rgba(255, 255, 255, 0.32);
+    }
+
+    ::-webkit-scrollbar-track {
+        background: transparent;
+    }
+
+    input[type='number']::-webkit-inner-spin-button,
+    input[type='number']::-webkit-outer-spin-button {
+        -webkit-appearance: none;
+        margin: 0;
+    }
+}

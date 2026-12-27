@@ -1,0 +1,1 @@
+.week.svelte-ssh20s section:where(.svelte-ssh20s)+section:where(.svelte-ssh20s){border-left:1px solid var(--line)}.narrow .week.svelte-ssh20s{grid-template-columns:minmax(0,1fr)}.narrow .week.svelte-ssh20s section:where(.svelte-ssh20s)+section:where(.svelte-ssh20s){border-left:none;border-top:1px solid var(--line)}

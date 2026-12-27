@@ -1,0 +1,288 @@
+-- Who a player is to the MDT: their department memberships, roles, rank and super-admin status.
+-- Cached per player; cleared when their job, grade or duty changes, and for everyone when roles change.
+local serverConfig = require 'config.server'
+local departments = require 'server.core.departments'
+
+---@class MdtMembership
+---@field department integer
+---@field active boolean false while off duty in a department that requires duty
+---@field rank integer highest rank among the roles held there
+---@field roles table<integer, true>
+---@field admin boolean holds an admin role there
+---@field viaJob boolean membership comes from the qbx job (not only an individual grant)
+
+---@class MdtActor
+---@field source integer
+---@field citizenid string
+---@field name string
+---@field job string
+---@field jobLabel string
+---@field grade integer
+---@field gradeLabel string
+---@field onduty boolean
+---@field superadmin boolean
+---@field memberships table<integer, MdtMembership>
+---@field departments integer[] active memberships, primary first
+---@field primary integer? the department of the job, else the first active one
+---@field member boolean has any membership, active or not
+---@field perms table<string, integer[]> cache: permission -> active departments granting it
+
+local actor = {}
+
+---@type table<integer, MdtActor>
+local cache = {}
+local listeners = {}
+local blocked, generations = {}, {}
+local nextGeneration = 0
+local function advance(src)
+    nextGeneration = nextGeneration + 1
+    generations[src] = nextGeneration
+end
+
+---@param fn fun(source: integer?) called with the player, or nil when everyone was cleared
+function actor.onInvalidate(fn)
+    listeners[#listeners + 1] = fn
+end
+
+local function notify(src)
+    for i = 1, #listeners do listeners[i](src) end
+end
+
+---@param src integer
+---@return boolean
+local function isSuperAdmin(src, citizenid)
+    local config = serverConfig.superAdmin
+    if config.citizenids[citizenid] then return true end
+
+    return config.ace and IsPlayerAceAllowed(tostring(src), config.ace) or false
+end
+
+---@param src integer
+---@return MdtActor?
+local function build(src)
+    local player = exports.qbx_core:GetPlayer(src)
+    if not player then return nil end
+
+    local data = player.PlayerData
+    if not data.citizenid then return nil end
+    local job = data.job or {}
+    local grade = job.grade and job.grade.level or 0
+    local onduty = job.onduty == true
+    local charinfo = data.charinfo or {}
+
+    ---@type MdtActor
+    local self = {
+        source = src,
+        generation = generations[src] or 0,
+        citizenid = data.citizenid,
+        name = ('%s %s'):format(charinfo.firstname or '', charinfo.lastname or ''):match('^%s*(.-)%s*$'),
+        job = job.name or 'unemployed',
+        jobLabel = job.label or '',
+        grade = grade,
+        gradeLabel = job.grade and job.grade.name or '',
+        onduty = onduty,
+        superadmin = isSuperAdmin(src, data.citizenid),
+        memberships = {},
+        departments = {},
+        member = false,
+        perms = {},
+    }
+
+    local function membership(deptId, viaJob)
+        local m = self.memberships[deptId]
+
+        if not m then
+            local dept = departments.get(deptId)
+            if not dept then return nil end
+
+            m = { department = deptId, active = onduty or not dept.requireDuty, rank = -1, roles = {}, admin = false, viaJob = viaJob }
+            self.memberships[deptId] = m
+        end
+
+        m.viaJob = m.viaJob or viaJob
+
+        return m
+    end
+
+    local function addRole(m, role)
+        m.roles[role.id] = true
+        if role.rank > m.rank then m.rank = role.rank end
+        if role.admin then m.admin = true end
+    end
+
+    for _, deptId in ipairs(departments.forJob(self.job)) do
+        local dept = departments.get(deptId)
+
+        if dept and grade >= (dept.jobs[self.job] or 0) then
+            local m = membership(deptId, true)
+            self.primary = self.primary or deptId
+
+            for _, role in ipairs(dept.roles) do
+                local grades = role.grades[self.job]
+                if grades and grades[grade] then addRole(m, role) end
+            end
+        end
+    end
+
+    for _, roleId in ipairs(departments.grantedRoles(self.citizenid)) do
+        local role = departments.role(roleId)
+        local m = role and membership(role.department, false)
+        if m then addRole(m, role) end
+    end
+
+    for deptId, m in pairs(self.memberships) do
+        self.member = true
+        if m.rank < 0 then m.rank = 0 end
+
+        if m.active then
+            if deptId == self.primary then
+                table.insert(self.departments, 1, deptId)
+            else
+                self.departments[#self.departments + 1] = deptId
+            end
+        end
+    end
+
+    if not self.primary or not self.memberships[self.primary].active then self.primary = self.departments[1] end
+
+    return self
+end
+
+---The actor for a player, built on first use.
+---@param src integer
+---@return MdtActor?
+function actor.get(src)
+    local player = exports.qbx_core:GetPlayer(src)
+    if blocked[src] then
+        local b = blocked[src]
+        local loggedIn = Player(src).state.isLoggedIn == true
+        if not loggedIn then b.sawLoggedOut = true end
+        local cid = player and player.PlayerData.citizenid
+        if not cid or cid == b.citizenid and not (b.sawLoggedOut and loggedIn) then return nil end
+        blocked[src] = nil
+    end
+    if not player or not player.PlayerData.citizenid then return nil end
+    if not generations[src] then advance(src) end
+    local cached = cache[src]
+    if cached and cached.citizenid == player.PlayerData.citizenid and cached.generation == (generations[src] or 0) then
+        -- Staff rank can change without a job event (ACE granted or taken at runtime): rebuild then.
+        if cached.superadmin == isSuperAdmin(src, cached.citizenid) then return cached end
+        actor.invalidate(src)
+    end
+
+    local generation = generations[src] or 0
+    local built = build(src)
+    if blocked[src] or generation ~= (generations[src] or 0) then return nil end
+    cache[src] = built
+
+    return built
+end
+
+---The departments in which this actor currently holds `perm`. Deny wins inside a department.
+---@param self MdtActor
+---@param perm string
+---@return integer[]
+function actor.granting(self, perm)
+    if not require('server.core.permissions').exists(perm) or actor.denied(self, perm) then return {} end
+    local cached = self.perms[perm]
+    if cached then return cached end
+
+    local out = {}
+
+    for _, deptId in ipairs(self.departments) do
+        local m = self.memberships[deptId]
+
+        local dept = departments.get(deptId)
+        local granted, denied = m.admin or (dept and dept.everyone and dept.everyone[perm]), false
+        for roleId in pairs(m.roles) do
+            local role = departments.role(roleId)
+            local effect = role and role.effective[perm]
+            if effect == false then denied = true elseif effect == true then granted = true end
+        end
+        if granted and not denied then out[#out + 1] = deptId end
+    end
+
+    self.perms[perm] = out
+
+    return out
+end
+
+---An explicit deny in any membership wins, including named/author reads.
+function actor.denied(self, perm)
+    if self.superadmin then return false end
+    for _, membership in pairs(self.memberships) do
+        for roleId in pairs(membership.roles) do
+            local role = departments.role(roleId)
+            if role and role.effective[perm] == false then return true end
+        end
+    end
+    return false
+end
+
+---Every role id the actor holds in active departments.
+---@param self MdtActor
+---@return table<integer, true>
+function actor.roles(self)
+    local out = {}
+
+    for _, deptId in ipairs(self.departments) do
+        for roleId in pairs(self.memberships[deptId].roles) do out[roleId] = true end
+    end
+
+    return out
+end
+
+---@param src integer
+function actor.invalidate(src)
+    cache[src] = nil
+    advance(src)
+    notify(src)
+end
+
+function actor.clear()
+    for src in pairs(cache) do advance(src) end
+    cache = {}
+    notify(nil)
+end
+
+---@param citizenid string
+---@return integer? source
+function actor.sourceOf(citizenid)
+    local player = exports.qbx_core:GetPlayerByCitizenId(citizenid)
+
+    return player and player.PlayerData.source or nil
+end
+
+departments.onChange(actor.clear)
+
+AddEventHandler('QBCore:Server:OnJobUpdate', function(src) actor.invalidate(src) end)
+AddEventHandler('qbx_core:server:onGroupUpdate', function(src) actor.invalidate(src) end)
+AddEventHandler('QBCore:Server:SetDuty', function(src) actor.invalidate(src) end)
+local function logout(src)
+    local player = exports.qbx_core:GetPlayer(src)
+    blocked[src] = blocked[src] or { citizenid = player and player.PlayerData.citizenid, generation = generations[src] or 0 }
+    if Player(src).state.isLoggedIn ~= true then blocked[src].sawLoggedOut = true end
+    actor.invalidate(src)
+    TriggerEvent('blue_mdt:logout', src)
+end
+
+function actor.current(a)
+    local live = a and actor.get(a.source)
+    return live ~= nil and live.citizenid == a.citizenid and live.generation == a.generation
+end
+
+AddEventHandler('QBCore:Server:OnPlayerUnload', logout)
+AddEventHandler('qbx_core:server:playerLoggedOut', logout)
+-- This is Qbox's server-local creation event; the similarly named OnPlayerLoaded is client traffic.
+AddEventHandler('QBCore:Server:PlayerLoaded', function(player)
+    local src = player.PlayerData.source
+    blocked[src] = nil
+    actor.invalidate(src)
+end)
+AddEventHandler('playerDropped', function()
+    local src = source
+    logout(src)
+    blocked[src], generations[src] = nil, nil
+end)
+
+return actor

@@ -1,0 +1,5 @@
+CREATE TABLE IF NOT EXISTS blue_mdt_report_templates (
+    id VARCHAR(64) NOT NULL PRIMARY KEY,
+    body TEXT NOT NULL,
+    version INT UNSIGNED NOT NULL DEFAULT 1
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

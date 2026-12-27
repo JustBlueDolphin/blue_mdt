@@ -1,0 +1,194 @@
+{
+    "aliases": {
+        "police": {"bcso": "bcso", "sheriff": "bcso", "sasp": "sasp", "highway": "sasp"},
+        "ems": {"hospital": "hospital", "pillbox": "hospital"}
+    },
+    "priorities": {
+        "police": ["incident", "traffic", "arrest", "statement", "followup", "robbery", "shooting"],
+        "bcso": ["county", "incident", "statement", "followup", "traffic", "arrest"],
+        "sasp": ["collision", "traffic", "incident", "statement", "followup"],
+        "doj": ["court", "filing", "statement", "followup", "admin"],
+        "lawyer": ["defence", "filing", "court", "followup", "admin"],
+        "ems": ["medical", "handover", "incident", "followup"],
+        "hospital": ["handover", "medical", "followup", "admin"],
+        "civil": ["service", "admin", "followup", "incident", "statement"]
+    },
+    "templates": [
+        {
+            "key": "traffic",
+            "name": "Traffic stop",
+            "lines": [
+                "Reason for the stop and observations before contact",
+                "Vehicle, occupants and licence checks",
+                "Driver’s explanation and any tests performed",
+                "Warning, citation or arrest and vehicle disposition"
+            ]
+        },
+        {
+            "key": "arrest",
+            "name": "Arrest",
+            "lines": [
+                "Grounds for arrest and time of detention",
+                "Search, seized property and evidence numbers",
+                "Rights given and response in the subject’s words",
+                "Injuries, medical assistance and use of force",
+                "Transport, booking and custody handover"
+            ]
+        },
+        {
+            "key": "robbery",
+            "name": "Robbery",
+            "lines": [
+                "Initial report and condition on arrival",
+                "Suspects, weapons, threats and direction of travel",
+                "Victim and witness accounts",
+                "Property taken, value and any recovery",
+                "Scene preservation, CCTV and outstanding enquiries"
+            ]
+        },
+        {
+            "key": "shooting",
+            "name": "Shooting",
+            "lines": [
+                "First shots reported and observations on arrival",
+                "Scene safety, casualties and medical response",
+                "Who fired, from where and in which direction",
+                "Casings, impacts, firearms and evidence numbers",
+                "Witnesses, recordings and scene handover"
+            ]
+        },
+        {
+            "key": "medical",
+            "name": "Medical run",
+            "lines": [
+                "Dispatch, arrival and scene hazards",
+                "Assistance requested and responding units",
+                "Actions taken and time of transfer",
+                "Receiving facility and handover",
+                "Keep clinical details in the protected patient file."
+            ]
+        },
+        {
+            "key": "statement",
+            "name": "Statement",
+            "lines": [
+                "Time, place, interviewer and interpreter",
+                "How the witness knows the people involved",
+                "Account in the witness’s own words",
+                "What was seen directly and what was heard later",
+                "Corrections, confirmation and time concluded"
+            ]
+        },
+        {
+            "key": "incident",
+            "name": "Incident report",
+            "lines": [
+                "Call reference, location and time received",
+                "Who attended and what they found on arrival",
+                "What happened next, in time order",
+                "Accounts, recordings and linked evidence",
+                "Outcome, outstanding tasks and who took over"
+            ]
+        },
+        {
+            "key": "county",
+            "name": "County call-out",
+            "lines": [
+                "Call reference, nearest road or landmark and access point",
+                "Area covered and time of first contact",
+                "What the reporting party described and what deputies observed",
+                "Other units or agencies involved and where they met",
+                "Outcome, handover and any return visit agreed"
+            ]
+        },
+        {
+            "key": "collision",
+            "name": "Road collision",
+            "lines": [
+                "Road, direction, nearest marker and lanes affected",
+                "Arrival time, visibility and traffic conditions",
+                "Vehicles involved and positions on arrival",
+                "Driver and witness accounts, photographs and references",
+                "Recovery, time the road reopened and follow-up owner"
+            ]
+        },
+        {
+            "key": "followup",
+            "name": "Incident follow-up",
+            "lines": [
+                "Original report reference and reason for follow-up",
+                "Date, time and source of each new update",
+                "What changed since the last report",
+                "Documents or evidence added and people notified",
+                "Remaining task, assigned person and next review date"
+            ]
+        },
+        {
+            "key": "court",
+            "name": "Hearing record",
+            "lines": [
+                "Court file reference, hearing date and session",
+                "Participants and their roles",
+                "Matters heard and items referred to on the record",
+                "Outcome as recorded and reference to the order, if any",
+                "Next listed date and outstanding administrative tasks"
+            ]
+        },
+        {
+            "key": "filing",
+            "name": "Document filing",
+            "lines": [
+                "Matter reference, document title and version",
+                "Date and time sent or received",
+                "Filing party, recipient and delivery method",
+                "Receipt reference and status of the filing",
+                "Outstanding items and person responsible for tracking them"
+            ]
+        },
+        {
+            "key": "defence",
+            "name": "Defence case update",
+            "lines": [
+                "Matter reference and purpose of this update",
+                "Contact date and roles of those present",
+                "Public filing references and items received or requested",
+                "Next appointment, assigned team member and outstanding tasks",
+                "Keep private client communications out of this report."
+            ]
+        },
+        {
+            "key": "handover",
+            "name": "Hospital handover",
+            "lines": [
+                "Run reference, arrival time and receiving department",
+                "Sending and receiving teams",
+                "Time responsibility transferred and who confirmed receipt",
+                "Equipment or belongings transferred and receipt reference",
+                "Outstanding coordination tasks and who took them on",
+                "Keep clinical details in the protected patient file."
+            ]
+        },
+        {
+            "key": "service",
+            "name": "Service request",
+            "lines": [
+                "Request reference, date received and contact channel",
+                "Service requested and location affected",
+                "Responsible department and assigned staff member",
+                "Action taken, referrals and updates sent",
+                "Resolution or next contact date"
+            ]
+        },
+        {
+            "key": "admin",
+            "name": "Administrative note",
+            "lines": [
+                "Subject, date and department",
+                "Reason for the note and related reference numbers",
+                "Decision or update and who recorded it",
+                "Actions agreed, owners and due dates",
+                "Who received the update and when"
+            ]
+        }
+    ]
+}
