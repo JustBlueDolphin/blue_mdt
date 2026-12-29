@@ -62,6 +62,11 @@
         const cfg = JSON.parse(raw)
         const url = new URL(cfg.origin)
         const tls = url.protocol === 'https:'
+        const tailscale = cfg.tailscale === true
+        // A Serve address must never fall back to the ordinary HTTPS proxy mode.
+        const tsHost = url.hostname.endsWith('.ts.net') || url.hostname === 'ts.net'
+        if ((cfg.tailscale !== undefined && typeof cfg.tailscale !== 'boolean') ||
+            tsHost !== tailscale || (tailscale && (!tls || url.port || url.hostname.split('.').length !== 4))) throw Error()
         if (!Number.isInteger(cfg.port) || cfg.port < 1 || cfg.port > 65535 || url.origin !== cfg.origin || !hostname(url.hostname) ||
             (!tls && (url.protocol !== 'http:' || url.hostname !== '127.0.0.1' || Number(url.port || 80) !== cfg.port)) ||
             !validText(cfg.name, 128) || !Number.isInteger(cfg.idleMinutes) || cfg.idleMinutes < 1 || cfg.idleMinutes > 1440 ||
@@ -84,7 +89,7 @@
             }
         }
         return {
-            origin: cfg.origin, host: url.host, port: cfg.port, tls, csp, cookie, upload,
+            origin: cfg.origin, host: url.host, port: cfg.port, tls, csp, cookie, upload, tailscale,
             info: { name: cfg.name },
             idle: cfg.idleMinutes * 60000, lifetime: cfg.maxHours * 3600000,
         }
@@ -249,12 +254,12 @@
         sessions.set(s.key, s)
         cookie(res, s.key, Math.ceil((s.expires - Date.now()) / 1000))
     }
-    async function authenticate(req, res, identity) {
+    async function authenticate(req, res, identity, serveLogin) {
         const previous = sessions.get(readCookie(req, config.cookie))
         if (sessions.size >= 256) return busy
         const now = Date.now()
         const s = {
-            identity, key: token(), events: [], bytes: 0, inFlight: 0,
+            identity, serveLogin, key: token(), events: [], bytes: 0, inFlight: 0,
             idle: now + config.idle, expires: now + config.lifetime,
             accept: bucket(96, 40), lookup: bucket(10, 1),
         }
@@ -616,7 +621,7 @@
             uploads--
         }
     }
-    async function api(req, res) {
+    async function api(req, res, serveLogin) {
         const route = req.url
         const key = readCookie(req, config.cookie)
         const s = sessions.get(key)
@@ -645,7 +650,7 @@
             const issued = codes.get(body.code)
             codes.delete(body.code)
             if (!issued || issued.expires <= Date.now()) return fail('web_code')
-            return authenticate(req, res, issued.identity)
+            return authenticate(req, res, issued.identity, serveLogin)
         }
         if (!live(s) || s.key !== key) return expired
         if (route === '/api/logout') {
@@ -674,6 +679,22 @@
         return badRequest
     }
 
+    // Serve must be the only proxy to this loopback listener. It strips client-supplied
+    // identity and app headers before setting its own. Never trust a generic proxy here.
+    const staffCapability = 'justbluedolphin.github.io/cap/blue-mdt'
+    function staffLogin(req) {
+        const headers = req.headersDistinct
+        const logins = headers['tailscale-user-login']
+        const grants = headers['tailscale-app-capabilities']
+        if (req.socket.remoteAddress !== '127.0.0.1' || headers['tailscale-funnel-request'] ||
+            logins?.length !== 1 || grants?.length !== 1 || !validText(logins[0], 1024) ||
+            !logins[0].trim() || !validText(grants[0], 8192)) return
+        let caps
+        try { caps = JSON.parse(grants[0]) } catch { return }
+        const rules = object(caps) && caps[staffCapability]
+        if (Array.isArray(rules) && rules.some(rule => object(rule) && rule.access === 'staff')) return logins[0]
+    }
+
     let requests = 0, posts = 0
     async function route(req, res) {
         res.setHeader('Content-Security-Policy', config.csp)
@@ -688,6 +709,20 @@
         if (!ready || req.headersDistinct.host?.length !== 1 || headers.host !== config.host ||
             ((post || headers.origin !== undefined) && headers.origin !== config.origin)) return send(res, fail('forbidden'), 403)
         if (!acceptRequest() || requests > 384 || posts > 48) return send(res, limited)
+        // Check every request, including the HTML, assets, pairing and long polls.
+        // The network identity stays in memory and never supplies a character or a role.
+        let serveLogin
+        if (config.tailscale) {
+            serveLogin = staffLogin(req)
+            const session = sessions.get(readCookie(req, config.cookie))
+            if (!serveLogin || (session && session.serveLogin !== serveLogin)) {
+                if (session) {
+                    closeSession(session)
+                    cookie(res, '', 0)
+                }
+                return send(res, expired, 403)
+            }
+        }
         const url = req.url
         if (req.method === 'GET') {
             if (headers['transfer-encoding'] || Number(headers['content-length'])) return send(res, badRequest)
@@ -696,7 +731,7 @@
             if (url !== '/api/info' && url !== '/api/events') return send(res, fail('not_found'), 404)
         } else if (!post || !operations.has(url)) return send(res, fail('not_found'), 404)
         if (headers['sec-fetch-site'] && !['same-origin', 'none'].includes(headers['sec-fetch-site'])) return send(res, fail('forbidden'), 403)
-        send(res, await api(req, res))
+        send(res, await api(req, res, serveLogin))
     }
     function handle(req, res) {
         requests++

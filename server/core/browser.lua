@@ -7,7 +7,7 @@ local docs = require 'server.core.docs'
 local browser = {}
 local resource = GetCurrentResourceName()
 local prefix = 'blue_mdt:web:'
-local ready, origin, sequence = false, nil, 0
+local ready, origin, sequence, tailscale, localPort = false, nil, 0, false, nil
 local pending, sessions, offline = {}, {}, {}
 
 local function listen(name, fn)
@@ -23,11 +23,12 @@ local function ok(data) return { ok = true, data = data } end
 
 local function eligible(a)
     return ready and a and not a.web and a.member and #a.departments > 0
+        and (not tailscale or a.onduty == true)
 end
 
 function browser.status(a)
     if ready and a and not a.web and a.member then
-        return { origin = origin, canPair = eligible(a) }
+        return { origin = origin, canPair = eligible(a), tailscale = tailscale }
     end
 end
 
@@ -43,7 +44,8 @@ function browser.issue(a)
     if not eligible(a) or api.isOpen(a.source) ~= 'mdt' or not actor.current(a) then return nil, 'no_access' end
     local player = exports.qbx_core:GetPlayer(a.source)
     local data = player and player.PlayerData
-    if not data or data.citizenid ~= a.citizenid or type(data.license) ~= 'string' or data.license == '' then
+    if not data or data.citizenid ~= a.citizenid or type(data.license) ~= 'string' or data.license == ''
+        or (tailscale and (not data.job or data.job.onduty ~= true)) then
         return nil, 'no_access'
     end
     sequence = sequence + 1
@@ -80,7 +82,7 @@ local function snapshot(identity)
     if data then
         if not src or src < 1 or actor.isBrowser(src) or data.citizenid ~= cid or data.license ~= identity.license then return end
         job, info = data.job, data.charinfo
-    elseif next(offline) then
+    elseif not tailscale and next(offline) then
         -- Operators can allow a paired desk session to continue after the game
         -- disconnects. Check the saved primary job AND its current Qbox membership.
         local row = MySQL.single.await([[
@@ -99,6 +101,7 @@ local function snapshot(identity)
         info = mdt.validate.json(row.charinfo, {})
     end
     if not job or type(job.name) ~= 'string' or not job.grade or type(job.grade.level) ~= 'number' then return end
+    if tailscale and job.onduty ~= true then return end
     info = info or {}
     return {
         citizenid = cid, license = identity.license,
@@ -200,21 +203,43 @@ listen('ready', function(value)
     ready = origin ~= nil and value == true
     if not ready then
         for src in pairs(sessions) do close(src) end
+    elseif tailscale then
+        lib.print.info(('Private browser listener ready on 127.0.0.1:%d. Verify Tailscale Serve and the staff grant before pairing.'):format(localPort))
     end
 end)
 
 function browser.start()
     local config = mdt.config.web or {}
-    if GetConvar('blue_mdt_web', config.enabled and '1' or '0') ~= '1' then return end
+    local mode = GetConvar('blue_mdt_web', config.enabled == true and '1' or '0')
+    if mode == '0' then return end
+    if mode ~= '1' and mode ~= 'tailscale' then
+        lib.print.error('Unknown blue_mdt_web setting. Use 0, tailscale or 1. Browser access is disabled.')
+        return
+    end
     local port = tonumber(GetConvar('blue_mdt_web_port', tostring(config.port or 5215)))
     if not port or port < 1 or port > 65535 or port % 1 ~= 0 then
         lib.print.error('Invalid blue_mdt_web_port. Browser access is disabled.')
         return
     end
-    origin = GetConvar('blue_mdt_web_origin', 'http://127.0.0.1:' .. port)
-    for job in GetConvar('blue_mdt_web_offline_jobs', ''):gmatch('[%w_%-]+') do offline[job] = true end
+    local jobs = GetConvar('blue_mdt_web_offline_jobs', '')
+    local address = GetConvar('blue_mdt_web_origin', 'http://127.0.0.1:' .. port)
+    if mode == 'tailscale' then
+        if address == 'https://mdt.example-network.ts.net' or not address:match('^https://[%w%-]+%.[%w%-]+%.ts%.net$') then
+            lib.print.error('Browser access is disabled. Set blue_mdt_web_origin to the exact Tailscale Serve HTTPS address without a trailing slash.')
+            return
+        end
+        if jobs ~= '' then
+            lib.print.error('Browser access is disabled. Remove blue_mdt_web_offline_jobs for on-duty Tailscale access.')
+            return
+        end
+    elseif address:match('%.ts%.net$') then
+        lib.print.error('Browser access is disabled. Use set blue_mdt_web tailscale and the staff grant in docs/BROWSER.md for a ts.net address.')
+        return
+    end
+    tailscale, origin, localPort = mode == 'tailscale', address, port
+    for job in jobs:gmatch('[%w_%-]+') do offline[job] = true end
     TriggerEvent(prefix .. 'start', json.encode({
-        origin = origin, port = port, name = config.name or 'Public Safety MDT',
+        origin = origin, port = port, name = config.name or 'Public Safety MDT', tailscale = tailscale,
         idleMinutes = 30, maxHours = 8, imageHosts = mdt.config.imageHosts, upload = mdt.upload.webConfig(),
     }))
     -- Recheck duty and access even when a viewer is idle in an open document.

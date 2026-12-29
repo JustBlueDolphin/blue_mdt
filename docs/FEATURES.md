@@ -10,7 +10,7 @@
 
 | Capability | Coverage | Behaviour |
 | --- | --- | --- |
-| Web access | Optional | A [self-hosted staff website](BROWSER.md) pairs with a two-minute in-game code. It shares records, roles, notice gates and live documents. Dispatch, proximity and custody actions remain in FiveM. |
+| Web access | Optional | Off by default. The [private staff website](BROWSER.md#private-staff-setup) requires Tailscale Serve, a staff grant, a two-minute in-game code and an on-duty character. Records, roles, notices and live documents are shared. Dispatch, proximity and custody actions remain in FiveM. |
 | Global search | Included | **Search** beside the tabs or **Ctrl+K** opens a dropdown of permitted people, officers, reports, cases, laws, documents, tags and other registered records. Open forms you qualify to answer. Private application answers and review notes stay out of search. |
 | Advanced filters | Included | Page-specific filters include report status, report type, tags, authorship, department, rank, audience and dates where relevant. A tag result links to reports visible to that user. |
 | Tabs | Included | The Watch MDT charcoal and amber top bar has a hamburger **Menu** (**M**). Tabs support pinning, drag to reorder, a visible destination, history navigation and keyboard shortcuts. Up to 12 tabs. |

@@ -4,7 +4,9 @@
 
 [Installation](../README.md#install) · [Feature coverage](FEATURES.md) · [Department guide](DEPARTMENTS.md) · [Back to the README](../README.md)
 
-For browser access, open **MDT tools → Browser access** in game and enter the code at the displayed address. This option appears only on servers with the [optional website](BROWSER.md) enabled. In a browser, drop a JPEG, PNG or WebP onto an editable photo field, check the preview and choose **Upload image**. Use **MDT tools → Sign out** when finished.
+If your server uses the [private staff website](BROWSER.md#private-staff-setup), connect to Tailscale with your approved account, stay in FiveM and remain on duty. Open **MDT tools → Browser access** in game. Use **Get pairing code** and enter it only at the displayed address. The code works once for two minutes. Never share it. This option appears only on servers with browser access enabled.
+
+In a browser, drop a JPEG, PNG or WebP onto an editable photo field, check the preview and choose **Upload image**. Use **MDT tools → Sign out** when finished.
 
 ## Get oriented
 

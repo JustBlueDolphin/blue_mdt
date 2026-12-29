@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-QsYWynpvYtNFhez00lWmyzwoXP+snA9Sz/FygjabN8g='; style-src 'unsafe-inline'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Private browser setup · Blue-Box MDT</title>
+<style>
+:root {color-scheme:dark;--accent:#ffc14a;--line:#34393f;--muted:#c3cbd3;--well:#181b1e;--text:#f7f7f8}
+* {box-sizing:border-box}
+body {margin:0;background:#131517;color:var(--text);font:15px/1.5 "Segoe UI",system-ui,sans-serif}
+header {background:#111315;border-bottom:1px solid var(--line)}
+.bar,main {width:min(1080px,92%);margin:auto}
+.bar,.row,.actions {display:flex;align-items:center;gap:14px}
+.bar {min-height:64px;font-size:20px;font-weight:700;letter-spacing:-.5px}
+.bar svg,.step {color:var(--accent)}
+.bar span {border-left:1px solid #555c64;padding-left:14px}
+.bar small {margin-left:auto;color:var(--muted);letter-spacing:0;font-size:14px;font-weight:500}
+main {padding-block:32px 20px}
+h1,h2,h3,p {margin:0}
+h1 {font-size:clamp(26px,3.3vw,34px);letter-spacing:-.035em}
+h2 {font-size:19px;letter-spacing:-.02em}
+h3,summary {font-size:16px;font-weight:650}
+p,footer {color:var(--muted)}
+strong {color:var(--text)}
+.layout {display:grid;grid-template-columns:2fr 3fr;gap:32px;margin-top:26px;align-items:start}
+form {background:#1d2023;border:1px solid var(--line);border-radius:5px;padding:22px;min-width:0}
+label {display:block;margin:16px 0 6px;font-weight:600}
+input,select,textarea,button {font:inherit;border:1px solid #626b75;border-radius:4px;color:inherit;background:var(--well);padding:9px 11px}
+textarea,input,select {display:block;width:100%}
+textarea {min-height:76px;resize:vertical}
+::placeholder {color:#a6afb8}
+button {cursor:pointer;font-weight:600;padding:7px 14px}
+button:hover {background:#2b2f33}
+.primary {color:#151515;background:var(--accent);border-color:var(--accent)}
+.primary:hover {background:#ffd076}
+:focus-visible {outline:2px solid var(--accent);outline-offset:3px}
+.actions {margin-top:20px;flex-wrap:wrap}
+.hint,footer {font-size:14px;margin-top:8px}
+[aria-invalid=true] {border-color:#ff938c}
+[role=alert] {color:#ff9f98;margin-top:8px}
+[role=alert]:empty {display:none}
+section {min-width:0}
+section>h2 {padding-top:2px}
+.row {align-items:flex-start;padding:17px 0;border-bottom:1px solid var(--line)}
+.step {font-weight:650;font-variant-numeric:tabular-nums}
+h3+p,details>p {margin-top:4px}
+details {padding:14px 0;border-bottom:1px solid var(--line)}
+summary {cursor:pointer}
+summary::marker {color:var(--accent)}
+code,pre {font:14px/1.55 Consolas,monospace;overflow-wrap:anywhere}
+pre {white-space:pre-wrap;background:#0e1012;color:#e4ebf2;border:1px solid var(--line);border-radius:4px;padding:12px;max-height:310px;overflow:auto;margin:10px 0;user-select:all}
+[role=status] {color:#8bd9b9;font-size:14px;margin-top:10px}
+footer {border-top:1px solid var(--line);padding-top:15px;margin-top:28px}
+@media(max-width:830px){.layout {grid-template-columns:1fr;gap:22px} form {padding:18px} main {padding-top:18px}}
+@media(max-width:460px){.bar small{display:none} .actions{gap:8px} .bar{min-height:54px}}
+</style>
+</head>
+<body>
+<header><div class="bar"><svg aria-hidden="true" width="28" height="28" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="m6 22 6-15 6 15M8 18h8M10 13h4M7 4a6 6 0 0 0 0 7m10-7a6 6 0 0 1 0 7M4 1a10 10 0 0 0 0 13M20 1a10 10 0 0 1 0 13"/><circle cx="12" cy="7" r="1.6" fill="currentColor"/></svg><span>Blue-Box MDT</span><small>Offline setup guide</small></div></header>
+<main>
+<h1>Private browser access</h1>
+<p>F11 works on its own. For browser access, use a trusted server and keep port 5215 private.</p>
+<noscript><p role="alert">Open docs/BROWSER.md for the manual steps. This helper requires JavaScript.</p></noscript>
+<div class="layout">
+<form id="setup" autocomplete="off" novalidate>
+    <h2>Server details</h2>
+    <p class="hint">This file sends nothing and makes no server changes. Never enter passwords, keys or pairing codes.</p>
+    <label for="network">Tailscale network</label>
+    <select id="network" required aria-describedby="network-error" disabled>
+        <option value="">Choose a network</option>
+        <option value="new">New network just for the MDT</option>
+        <option value="existing">Existing network with other services</option>
+    </select>
+    <p role="alert" id="network-error"></p>
+    <label for="users">Staff sign-in emails</label>
+    <textarea id="users" rows="2" spellcheck="false" autocapitalize="none" placeholder="officer@example.com" aria-describedby="user-hint users-error" required disabled></textarea>
+    <p role="alert" id="users-error"></p>
+    <p class="hint" id="user-hint">One Tailscale login per line. Include your own if you need browser access.</p>
+    <label for="address">Server’s Tailscale address</label>
+    <input id="address" type="text" spellcheck="false" autocapitalize="none" placeholder="https://mdt.example-network.ts.net" aria-describedby="address-hint address-error" required disabled>
+    <p role="alert" id="address-error"></p>
+    <p class="hint" id="address-hint">Copy the full DNS name from Machines in Tailscale.</p>
+    <div class="actions">
+        <button class="primary" type="submit" disabled>Prepare settings</button>
+        <button type="reset" disabled>Clear</button>
+    </div>
+    <p role="alert" id="file-error"></p>
+</form>
+<section id="before" aria-labelledby="before-title">
+    <h2 id="before-title">Before you start</h2>
+    <div class="row"><span class="step">01</span><div><h3>Use a trusted server</h3>
+        <p>Install current Tailscale on the FXServer machine and staff devices. The server needs Tailscale 1.92 or later and FXServer with Node 22. On a shared host without isolated loopback access, keep F11 only.</p></div></div>
+    <div class="row"><span class="step">02</span><div><h3>Protect the staff network</h3>
+        <p>Use individual accounts, MFA and device approval. Choose a neutral machine name, then enable MagicDNS and HTTPS. Certificate names appear in public logs. Apply the staff policy before inviting anyone.</p></div></div>
+    <div class="row"><span class="step">03</span><div><h3>Reserve the local port</h3>
+        <p>Keep <code>127.0.0.1:5215</code> for this MDT alone. Remove old proxy routes. Only Tailscale Serve should forward requests to it. Never enable Funnel or expose this port to the internet.</p></div></div>
+    <div class="row"><span class="step">04</span><div><h3>Check who can sign in</h3>
+        <p>Approved staff still pair in game and stay on duty. Their character’s permissions apply. Test with a staff account and a non-member before rollout.</p></div></div>
+</section>
+<section id="result" aria-labelledby="ready" hidden>
+    <h2 id="ready" tabindex="-1">Settings ready to review</h2>
+    <p class="hint">Apply these in order. Keep the staff list private. Editing a field clears these settings.</p>
+    <details open><summary>1. Restrict access in Tailscale</summary>
+        <p id="policy-note"></p>
+        <pre id="policy" tabindex="0"></pre><button data-copy="policy" type="button">Copy policy</button>
+        <p class="hint">Tag only the server with <code>tag:mdt</code>. Staff use approved, untagged devices. Check that only staff can reach this machine on TCP 443. Review all other rules before inviting anyone.</p>
+    </details>
+    <details><summary>2. Update server.cfg</summary>
+        <p>Remove old <code>blue_mdt_web*</code> lines including offline jobs. Paste above the line that starts blue_mdt, then restart FXServer normally. Wait for <strong>Private browser listener ready on 127.0.0.1:5215</strong> in the console before continuing.</p>
+        <pre id="config" tabindex="0"></pre><button data-copy="config" type="button">Copy server settings</button>
+    </details>
+    <details><summary>3. Start Tailscale Serve</summary>
+        <p>Only Serve may forward to this port. Never use Funnel. In an administrator terminal on the FXServer host, check <code>tailscale serve status</code> and <code>tailscale funnel status</code>. Stop if there is already a route on HTTPS 443. With the MDT running, use this command.</p>
+        <pre id="serve" tabindex="0"></pre><button data-copy="serve" type="button">Copy Serve command</button>
+        <p class="hint">Check <code>tailscale serve status</code> again. The address must be private to your network and match the HTTPS address in server.cfg.</p>
+    </details>
+    <details><summary>4. Test and pair from FiveM</summary>
+        <p>Check that a disconnected device and a non-member cannot load the page. If either gets in, stop Serve and review your policy.</p>
+        <p>As approved staff, connect to Tailscale and go on duty. Open <strong>F11 → MDT tools → Browser access → Get pairing code</strong>. Enter it only on the displayed site within two minutes. Confirm permissions and that going off duty stops access.</p>
+    </details>
+    <details><summary>Turn access off</summary>
+        <p>Stop this route and verify it is gone with <code>tailscale serve status</code>.</p>
+        <pre id="stop" tabindex="0"></pre><button data-copy="stop" type="button">Copy stop command</button>
+        <p>Replace the mode in server.cfg with <code>set blue_mdt_web 0</code> and restart FXServer. F11 stays available. For one person, revoke their network and MDT access and sign out any paired browsers.</p>
+    </details>
+    <p id="feedback" role="status"></p>
+</section>
+</div>
+<footer>See <strong>docs/BROWSER.md</strong> for manual setup, other ports and troubleshooting. &nbsp;·&nbsp; Made with AI for Blue-Box MDT</footer>
+</main>
+<script>
+'use strict'
+const byId = id => document.getElementById(id)
+const form = byId('setup')
+const cap = 'justbluedolphin.github.io/cap/blue-mdt'
+const command = 'tailscale serve --bg --https=443 --accept-app-caps=' + cap + ' http://127.0.0.1:5215'
+const label = '[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?'
+const machine = new RegExp('^(?:https://)?(' + label + '\\.' + label + '\\.ts\\.net)/?$')
+const email = /^[a-z0-9._%+-]+@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/i
+
+function clearResults() {
+    byId('result').hidden = true
+    byId('before').hidden = false
+    for (const el of document.querySelectorAll('pre, [role="alert"]:not(#file-error), [role="status"]')) el.textContent = ''
+    for (const el of form.elements) el.removeAttribute('aria-invalid')
+}
+
+// Keep the entire permission grant visible alongside the server settings.
+function staffPolicy(users, dedicated) {
+    return [
+        '{',
+        '  "groups": { "group:mdt-staff": ' + JSON.stringify(users) + ' },',
+        '  "tagOwners": { "tag:mdt": ["autogroup:admin"] },',
+        ...(dedicated ? ['  "acls": [],'] : []),
+        '  "grants": [{',
+        '    "src": ["group:mdt-staff"],',
+        '    "dst": ["tag:mdt"],',
+        '    "ip": ["tcp:443"],',
+        '    "app": { "' + cap + '": [{ "access": "staff" }] }',
+        '  }]',
+        '}',
+    ].join('\n')
+}
+
+function prepare(event) {
+    event.preventDefault()
+    clearResults()
+    const network = byId('network').value
+    const users = [...new Set(byId('users').value.split(/[,\n]/).map(x => x.trim()).filter(Boolean))]
+    const host = machine.exec(byId('address').value.trim().toLowerCase())
+    let first
+    function warn(id, message) {
+        byId(id).setAttribute('aria-invalid', 'true')
+        byId(id + '-error').textContent = message
+        if (!first) first = byId(id)
+    }
+    if (!['new', 'existing'].includes(network)) warn('network', 'Choose whether other services already use this network.')
+    if (!users.length || users.some(u => !email.test(u) || u.length > 254 || u.toLowerCase() === 'officer@example.com'))
+        warn('users', 'Enter real individual sign-in emails. Replace the example and remove any wildcards or groups.')
+    if (!host || host[1] === 'mdt.example-network.ts.net')
+        warn('address', 'Use your machine’s full .ts.net name. Remove any port, path or query. Public IPs cannot be used here.')
+    if (first) return first.focus()
+
+    const dedicated = network === 'new'
+    byId('policy-note').textContent = dedicated
+        ? 'Only for a new, dedicated network. Replace the default allow-all policy in Access controls with this policy before inviting staff.'
+        : 'Back up your current policy. Merge these entries into the matching sections of Access controls. Never replace your entire policy with this fragment. Restrict overlapping rules, including default allow-all rules.'
+    document.querySelector('[data-copy="policy"]').textContent = dedicated ? 'Copy policy' : 'Copy entries to merge'
+    byId('policy').textContent = staffPolicy(users, dedicated)
+    byId('config').textContent = 'set blue_mdt_web tailscale\nset blue_mdt_web_origin "https://' + host[1] + '"\nset blue_mdt_web_port 5215'
+    byId('serve').textContent = command
+    byId('stop').textContent = command + ' off'
+    for (const panel of byId('result').querySelectorAll('details')) panel.open = panel.contains(byId('policy'))
+    byId('before').hidden = true
+    byId('result').hidden = false
+    byId('ready').focus({ preventScroll: true })
+    if (matchMedia('(max-width:830px)').matches) byId('ready').scrollIntoView({ block: 'start' })
+}
+
+async function copy(button) {
+    const block = byId(button.dataset.copy)
+    const value = block.textContent
+    if (!value || byId('result').hidden) return
+    const feedback = byId('feedback')
+    button.after(feedback)
+    try {
+        await navigator.clipboard.writeText(value)
+        if (block.textContent === value) feedback.textContent = 'Copied. Review before applying.'
+    } catch {
+        if (block.textContent !== value) return
+        block.focus()
+        const range = document.createRange()
+        range.selectNodeContents(block)
+        const selection = window.getSelection()
+        selection.removeAllRanges()
+        selection.addRange(range)
+        feedback.textContent = 'Text selected. Use your device’s Copy action.'
+    }
+}
+
+if (location.protocol === 'file:') {
+    for (const el of form.elements) el.disabled = false
+    form.addEventListener('submit', prepare)
+    for (const type of ['input', 'change', 'reset']) form.addEventListener(type, clearResults)
+    for (const button of document.querySelectorAll('[data-copy]')) button.addEventListener('click', () => copy(button))
+    window.addEventListener('pagehide', () => form.reset())
+} else {
+    byId('file-error').textContent = 'Open WEB_SETUP.html from the extracted ZIP on your own computer. This guide only runs locally.'
+}
+</script>
+</body>
+</html>

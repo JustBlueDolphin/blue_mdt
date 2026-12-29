@@ -56,7 +56,11 @@
         <div class="flex flex-col gap-1">
             <p>Open this address in your browser and enter a one-time code for <strong>{session.me.name}</strong>.</p>
             <strong class="select-text break-all text-base">{session.browser.origin}</strong>
-            {#if local}<p class="text-muted">This address works only on the computer running the server.</p>{/if}
+            {#if session.browser.tailscale}
+                <p class="text-muted">Connect to Tailscale with your approved staff account. Stay in FiveM and on duty while using the website.</p>
+            {:else if local}
+                <p class="text-muted">This address works only on the computer running the server.</p>
+            {/if}
         </div>
         {#if code}
             <div class="flex flex-col gap-1 rounded-md bg-rail px-4 py-3 text-center">

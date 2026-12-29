@@ -20,7 +20,9 @@ A FiveM tablet for police, medical services, courts, defence and public administ
 
 ## Optional self-hosted website
 
-The in-game MDT works with the website switched off, which is the default. To try the site on the server computer, add `set blue_mdt_web 1` before `ensure blue_mdt`. In F11, open **MDT tools → Browser access** and get a one-time code. Follow the [browser guide](docs/BROWSER.md) to give staff an HTTPS address, choose offline access or enable drag-and-drop photos.
+The website is **off by default**. F11 works on its own. For remote staff, follow the [private setup guide](docs/BROWSER.md#private-staff-setup). Open [docs/WEB_SETUP.html](docs/WEB_SETUP.html) from the extracted ZIP to prepare settings offline. Tailscale Serve gives approved staff an HTTPS address without a public MDT port or a domain purchase.
+
+Staff connect to Tailscale, go on duty and pair from **F11 → MDT tools → Browser access**. Their usual MDT permissions still apply. [Pairing and photo uploads](docs/BROWSER.md#pair-a-browser) work with the same records as the tablet.
 
 ## Working a shift
 

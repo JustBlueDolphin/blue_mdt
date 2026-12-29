@@ -33,7 +33,7 @@ The standard key binding works with ox_lib alone. If available, start `blue_keyb
 
 ### Optional self-hosted website
 
-The website is disabled by default. To use it, add `set blue_mdt_web 1` before `ensure blue_mdt` and restart with the new settings applied. Open [the loopback site](http://127.0.0.1:5215) on the server computer and pair from **F11 → MDT tools → Browser access**. For remote users, follow [the HTTPS and pairing guide](BROWSER.md). The tablet needs no web configuration.
+Skip this step for a tablet-only server. The website stays off by default. For remote staff, start with [private staff setup](BROWSER.md#private-staff-setup). Open [WEB_SETUP.html](WEB_SETUP.html) from the extracted ZIP on your computer to prepare the policy, server settings and command offline. Keep port 5215 private. Staff use Tailscale and pair from **F11 → MDT tools → Browser access** while on duty.
 
 ### Optional Arkser photo storage
 
