@@ -16,7 +16,7 @@
     import MemberPicker from './MemberPicker.svelte'
     import RankEditor from './RankEditor.svelte'
 
-    let { department, dialog, onclose, onsaved } = $props()
+    let { department, dialog, onclose, onsaved, checking, checkFailed, retry } = $props()
 
     // Capture identity and version once. An incoming personnel refresh cannot retarget this form.
     const { kind, item, draft } = untrack(() => dialog)
@@ -79,7 +79,7 @@
     const close = () => { if (!busy) onclose() }
 
     async function submit() {
-        if (busy || !valid) return
+        if (busy || checking || checkFailed || !valid) return
         busy = true
         error = ''
         try {
@@ -209,10 +209,15 @@
         <p class="text-[13px] text-muted">The member and authorised training staff can read this entry.</p>
     {/if}
     {#if error}<p role="alert" class="text-sm text-danger">{error}</p>{/if}
+    {#if checkFailed && !checking}
+        <p role="alert" class="text-sm text-danger">Could not verify access. Your notes are still here. Check access again to save.</p>
+    {/if}
     {#snippet footer()}
         <Button variant="subtle" disabled={busy} onclick={close}>Cancel</Button>
-        {#if !enrolling || member}
-            <Button variant={kind === 'revoke' || kind === 'remove' || demoting ? 'danger' : 'filled'} disabled={busy || !valid} onclick={submit}>
+        {#if checkFailed}
+            <Button disabled={busy || checking} onclick={retry}>{checking ? 'Checking…' : 'Check access again'}</Button>
+        {:else if !enrolling || member}
+            <Button variant={kind === 'revoke' || kind === 'remove' || demoting ? 'danger' : 'filled'} disabled={busy || checking || !valid} onclick={submit}>
                 {busy ? 'Saving…' : buttonText}
             </Button>
         {/if}

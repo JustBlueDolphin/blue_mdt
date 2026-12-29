@@ -93,14 +93,18 @@ export function previewAccess(data, pending) {
             if (change && cell.lock) blockers.push(role.name + ' · ' + cell.lock)
         }
     }
-    if (edits.some(c => recovery.has(c.permission.name)) &&
-        !roles.some(r => r.admin && [...recovery].every(name => cells[keyOf(r.id, name)]?.allowed !== false))) {
+    // Only a transition from a usable administrator role to none is a lockout.
+    // The server also checks actual role holders and their other denials.
+    const hasAdmin = effects => roles.some(r => r.admin && [...recovery].every(name => effects[r.id][name] !== false))
+    const hadAdmin = hasAdmin(original), keepsAdmin = hasAdmin(preview)
+    const needsAdmin = !hadAdmin && !keepsAdmin
+    if (hadAdmin && !keepsAdmin) {
         blockers.push('Keep at least one administrator who can open Management and edit permissions.')
     }
     const conflicts = edits.filter(c => c.change.conflict).length
     if (conflicts) blockers.push('Resolve the conflicting changes before saving.')
     if (edits.length > data.limit) blockers.push('Save up to ' + data.limit + ' changes at a time.')
-    return { permissions, roles, cells, counts, edits, impacts, blockers, conflicts }
+    return { permissions, roles, cells, counts, edits, impacts, blockers, conflicts, needsAdmin }
 }
 
 export function updateEdit(cell, effect, pending) {

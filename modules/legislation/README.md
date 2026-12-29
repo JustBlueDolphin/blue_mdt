@@ -10,6 +10,15 @@ Works with the `courts` module (module F); either can run alone.
   with a quorum, a majority and a deadline per bill. The server decides the vote, when the deadline passes or
   everyone has voted (or a reviewer closes it early). One vote per voter, enforced by the votes table's key.
   Ballots and every close run one at a time on the bill's lock, so every accepted ballot is in the result.
+- **Concurrent editing** uses a revision for the title, charges, voting rules and review round. Saving or
+  leaving draft or review checks the displayed revision under the bill lock. On a conflict, compare both
+  copies and choose which edits to keep before saving again. Changes to different fields combine automatically.
+  Charges and voters each count as a single field because rows can be reordered or removed.
+- **Voting eligibility** is previewed in draft and review and recomputed at opening. The list includes offline
+  members. Each qualifying job is checked separately, on duty, with its own assignments and all personal grants.
+  That job must match the selection and allow both reading and voting on this bill in the owning department.
+  Each person counts once. The quorum percentage applies to the eligible list, with at least one ballot required.
+  An empty list cannot open. The active job and live access rules are checked again on every ballot.
 - **City Hall to justice** (`handover.lua`): a department of type `civil` drafts and submits. Submitting hands the bill
   to the justice department in the same step (always to review, also when review is off), and City Hall keeps read
   access. Justice then treats it as its own bill. Returning it needs a reason and puts owner and access back as they
@@ -70,10 +79,11 @@ Doc type: `legislation.bill` (record `bill`, view `bills.view`, edit `bills.edit
 | `legislation.charges` | public, read, cost 2 | `{ query, class, scope = 'current'\|'upcoming', page, perPage }`, plus counts by class. A charge's law id, title and version only when that law is public |
 | `legislation.charge` | public, read | `{ id }` |
 | `legislation.bills` | `bills.view` | `{ query, status ('open' = draft to passed), page, perPage }` |
-| `legislation.bill` | `bills.view` | `{ id }`, returns votes, tally, electorate size, frozen text, `can` flags |
+| `legislation.bill` | `bills.view` | `{ id }`, returns revision, department, votes, tally, electorate size, frozen text, `can` flags |
 | `legislation.createBill` | `bills.create` | `{ kind = 'new'\|'amend'\|'repeal', lawId?, title }` |
-| `legislation.saveBill` | `bills.edit` | `{ id, title?, charges?, voters?, quorum?, majority?, voteHours? }`. Draft only |
-| `legislation.advance` | custom | `{ id, action = submit\|approve\|return\|reject\|withdraw\|close\|enact, effectiveAt?, reason? }`. `reason`: required to return a City Hall bill |
+| `legislation.saveBill` | `bills.edit` | `{ id, revision, title?, charges?, voters?, quorum?, majority?, voteHours? }`. Draft only. Returns the saved draft and revision |
+| `legislation.previewVoters` | `bills.view` plus edit or review on the bill | `{ id, revision, voters?, quorum? }`. Returns eligible, needed and exclusion counts. Review always uses saved rules |
+| `legislation.advance` | custom | `{ id, revision?, action = submit\|approve\|return\|reject\|withdraw\|close\|enact, effectiveAt?, reason? }`. Draft and review actions require the current revision. Returning a City Hall bill requires a reason |
 | `legislation.vote` | `bills.vote` | `{ id, choice = yes\|no\|abstain }` |
 | `legislation.deleteBill` | `bills.delete` | `{ id }` |
 | `legislation.settings` / `legislation.saveSettings` | `bills.view` / `legislation.manage` | `{ settings }` |
@@ -96,7 +106,8 @@ readers denied the law refresh their public charges too).
 
 ## Known limits
 
-- The server fixes the electorate when voting opens, with a maximum of 200 voters. A role selection includes eligible holders of that exact role, including offline members. Priority alone never adds someone.
+- The server fixes the electorate when voting opens. Named selections allow up to 200 people. If a role or permission qualifies more than 200, the preview reports the excess and the server keeps the first 200 eligible citizen IDs in sorted order.
+- Named-role departments use exact role membership. Legacy departments still use the selected rank and above. Both apply the bill's access and voting permissions to each qualifying job.
 - A deadline is checked every 30 s, so a vote can stay open up to 30 s past it.
 - The repeal of a whole law repeals its charges at the effective time. The law page then shows "Repealed".
 - Charge codes are uppercase letters, digits, dots, dashes and spaces, up to 24 characters.

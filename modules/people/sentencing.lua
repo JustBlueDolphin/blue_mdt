@@ -40,24 +40,23 @@ return function(mdt, helpers)
         local ok, player = pcall(function() return exports.qbx_core:GetPlayerByCitizenId(cid) end)
         if ok and player and player.PlayerData.citizenid == cid then return player end
     end
+    -- Older city collections used a blank destination. Only a recorded deposit
+    -- attempt distinguishes those receipts from genuine no-account sentences.
+    local function cityDeposit(row)
+        return row.destination == helpers.cityDestination or row.destination == '' and row.destination_status ~= 'none'
+    end
     local function deposit(a, row, claim)
-        if row.fine_status ~= 'paid_bank' then return end
-        if row.destination == '' then
-            local from = claim and 'retry_claimed' or 'none'
-            if row.destination_status ~= from or row.fine < 1 or GetResourceState('blue_city') ~= 'started' then return end
-            if not transition(a, row, 'destination_status', from, claim or 'depositing') then return end
-            local ok, booked = pcall(function()
+        if row.fine_status ~= 'paid_bank' or row.fine < 1 then return end
+        if row.destination_status ~= (claim and 'retry_claimed' or 'pending') then return end
+        local city = cityDeposit(row)
+        if city and GetResourceState('blue_city') ~= 'started' then return end
+        if not transition(a, row, 'destination_status', row.destination_status, claim or 'depositing') then return end
+        local ok, value = pcall(function()
+            if city then
                 return exports.blue_city:Collect('court', row.fine, {
                     job = 'judge', reason = 'MDT fine ' .. row.id, citizenid = row.citizenid,
                 })
-            end)
-            -- An interrupted call needs review. A definite refusal keeps the original no-account outcome.
-            transition(a, row, 'destination_status', claim or 'depositing', not ok and 'pending_review' or booked and 'deposited' or from)
-            return
-        end
-        if row.destination_status ~= (claim and 'retry_claimed' or 'pending') then return end
-        if not transition(a, row, 'destination_status', row.destination_status, claim or 'depositing') then return end
-        local ok, value = pcall(function()
+            end
             if GetResourceState('blue_business') ~= 'started' then return false end
             return exports.blue_business:AddMoney(row.destination, row.fine, 'MDT fine ' .. row.id)
         end)
@@ -87,10 +86,13 @@ return function(mdt, helpers)
         return #(GetEntityCoords(mine) - GetEntityCoords(theirs)) <= JAIL_RANGE
     end
     -- The prison persists each minute and term. A client-writable player state bag cannot choose the
-    -- remaining time. Nil when the new term does not fit on top.
-    local function served(row)
-        local remaining = v.int(MySQL.scalar.await(
+    -- remaining time.
+    local function prisonTime(row)
+        return v.int(MySQL.scalar.await(
             'SELECT COALESCE((SELECT jailtime FROM xt_prison WHERE identifier=?),0)', { row.citizenid }), 0, 99999)
+    end
+    local function served(row)
+        local remaining = prisonTime(row)
         return remaining and v.int(row.jail_months, 1, 99999 - remaining) and remaining or nil
     end
     local function jail(a, row)
@@ -117,12 +119,18 @@ return function(mdt, helpers)
             if not remaining then transition(a, row, 'jail_status', 'applying', 'manual_required'); return 'jail_limit' end
             months = remaining + row.jail_months
             ok, accepted = pcall(function() return exports['xt-prison']:SetJailTime(src, months, remaining) end)
-            moved = ok and accepted == false and served(row) ~= remaining
+            -- The provider can also return false after an internal error. A matching
+            -- new total could be our own write. Do not add the term a second time.
+            local after = ok and accepted == false and prisonTime(row)
+            moved = after and after ~= remaining and after ~= months
             if not moved then break end
         end
         if not ok or accepted ~= true then
             -- An exception might follow a committed write. Do not offer a replay.
-            if ok and accepted == false then transition(a, row, 'jail_status', 'applying', moved and 'manual_required' or 'failed') end
+            if ok and accepted == false then
+                transition(a, row, 'jail_status', 'applying', moved and 'manual_required' or 'failed')
+                if not moved then return 'jail_review' end
+            end
             return
         end
         if remaining > 0 then
@@ -214,8 +222,22 @@ return function(mdt, helpers)
         return serial('people:citizen:' .. row.citizenid, function()
             row = get(id)
             if not mdt.can(a, 'sentences.jail', record(id)) then return nil, 'no_permission' end
-            if not transition(a, row, 'jail_status', 'applying', 'time_set', 'sentences.jail') then return nil, 'bad_transition' end
-            mdt.audit.log(a, { action = 'people.jailReset', record = record(id), details = { reason = reason, choice = 'mark_time_set', from = 'applying', to = 'time_set' } })
+            local from = row.jail_status
+            if data.expectedStatus and data.expectedStatus ~= from then return nil, 'bad_transition' end
+            local choice = data.choice or 'mark_time_set'
+            if from == 'failed' then
+                if data.verified ~= true or not data.choice then return nil, 'custody_evidence_required' end
+                if choice ~= 'allow_retry' and choice ~= 'mark_time_set' then return nil, 'bad_request' end
+            elseif from ~= 'applying' or choice ~= 'mark_time_set' then
+                return nil, 'bad_transition'
+            end
+            -- Enabling a retry does not itself call the provider. Apply jail still
+            -- checks permissions, proximity and the live term under the citizen lock.
+            local to = choice == 'allow_retry' and 'manual_required' or 'time_set'
+            if not transition(a, row, 'jail_status', from, to, 'sentences.jail') then return nil, 'bad_transition' end
+            mdt.audit.log(a, { action = 'people.jailReset', record = record(id), details = {
+                reason = reason, choice = choice, from = from, to = to, verified = data.verified == true,
+            } })
             return result(row)
         end)
     end)
@@ -265,7 +287,12 @@ return function(mdt, helpers)
             if row.fine_status ~= 'paid_bank' then return nil, 'payment_unconfirmed' end
             if action == 'deposited' and (row.destination_status == 'pending' or row.destination_status == 'retry_claimed') then return nil, 'bad_transition' end
             local balance
-            if action ~= 'cancelled' then
+            if action ~= 'cancelled' and cityDeposit(row) then
+                -- Court collections can be split across accounts. Reconcile the
+                -- exact city ledger reference instead of a business balance.
+                if data.verified ~= true or data.reference ~= 'MDT fine ' .. id then return nil, 'city_evidence_required' end
+                if action == 'retry' and GetResourceState('blue_city') ~= 'started' then return nil, 'city_unavailable' end
+            elseif action ~= 'cancelled' then
                 local ok, value = pcall(function()
                     if GetResourceState('blue_business') ~= 'started' or GetResourceState('Renewed-Banking') ~= 'started' then return nil end
                     return exports.blue_business:GetBalance(row.destination) end)
@@ -288,7 +315,10 @@ return function(mdt, helpers)
             else
                 if not transition(a, row, 'destination_status', row.destination_status, action, 'people.manage') then return nil, 'bad_transition' end
             end
-            mdt.audit.log(a, { action = 'people.depositResolved', record = record(id), details = { action = action, reason = reason, balance = balance, from = priorDestination } })
+            mdt.audit.log(a, { action = 'people.depositResolved', record = record(id), details = {
+                action = action, reason = reason, balance = balance, from = priorDestination,
+                reference = cityDeposit(row) and 'MDT fine ' .. id or nil,
+            } })
             return result(assert(get(id)))
         end)
     end)
@@ -298,6 +328,8 @@ return function(mdt, helpers)
         if not mdt.can(a, 'people.manage', record(id)) then return nil, 'no_permission' end
         local row=get(id)
         if not row then return nil, 'not_found' end
+        if cityDeposit(row) then return { reference = 'MDT fine ' .. id } end
+        if row.destination == '' then return nil, 'bad_transition' end
         local ok, value=pcall(function()
             if GetResourceState('blue_business') ~= 'started' or GetResourceState('Renewed-Banking') ~= 'started' then return nil end
             return exports.blue_business:GetBalance(row.destination) end)

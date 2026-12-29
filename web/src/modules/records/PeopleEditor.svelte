@@ -9,7 +9,7 @@
     import RecordPicker from '$lib/components/RecordPicker.svelte'
     import { recordError, ROLES } from './common.js'
 
-    let { id, people, canEdit = false, onsaved, saving = $bindable(false) } = $props()
+    let { id, listVersion, people, canEdit = false, onsaved, saving = $bindable(false) } = $props()
 
     let nearby = $state(null), role = $state('suspect')
 
@@ -35,7 +35,7 @@
         const next = people.filter((p) => p.role !== role).concat(ids.map((citizenid) => ({ citizenid, role })))
         saving = true
         try {
-            await call('records.reports.people', { id, people: next })
+            await call('records.reports.people', { id, listVersion, people: next })
         } catch (err) {
             toast(recordError(err) ?? errorText(err), 'error')
         } finally {

@@ -3,7 +3,7 @@
     import { call, errorText, onPush } from '$lib/api.js'
     import { autosave } from '$lib/autosave.js'
     import { recordDetails } from '$lib/details.svelte.js'
-    import { flushEditors } from '$lib/editorLifecycle.js'
+    import { saveEditor } from '$lib/editorLifecycle.js'
     import { ago, dateTime } from '$lib/format.js'
     import { close, open, setTitle } from '$lib/router.svelte.js'
     import { session } from '$lib/session.svelte.js'
@@ -53,6 +53,7 @@
     const form = $derived(details.state.form)
     const statuses = $derived(Object.entries(DOC_STATUS)
         .filter(([value]) => value === doc?.status || (!['granted', 'denied'].includes(value) &&
+            (value !== 'draft' || doc?.visibility !== 'public') &&
             (doc?.can.rule || (value !== 'draft' && !RULED.includes(value) && !RULED.includes(doc?.status)))))
         .map(([value, s]) => ({ value, label: s.label })))
 
@@ -81,6 +82,9 @@
         if (data?.id === params.id || doc?.related.some((row) => row.id === data?.id)) load()
     }))
     $effect(() => onPush('hearings.changed', () => load()))
+    $effect(() => onPush('policy.changed', (data) => {
+        if (data?.record?.type === 'court_doc' && data.record.id === params.id) load()
+    }))
 
     async function transition(status, ruling = false) {
         if (busy || !status || status === doc.status) return
@@ -94,8 +98,8 @@
                     confirm: draft ? action : 'Change status' })) return
             }
             if (!await details.save()) return
-            try { await flushEditors(tab.key) }
-            catch { return toast('Wait for the document to finish saving before continuing.', 'error') }
+            try { if (doc.can.text) await saveEditor(tab.key, 'courts.body', doc.id) }
+            catch { return toast('Open Document and resolve any unsent edits before continuing.', 'error') }
             if (previous !== doc.status) return toast('The status changed. Check the document again.', 'error')
             if (ruling) await call('courts.decide', { id: doc.id, decision: status, note: note.trim() })
             else await call('courts.updateDoc', { id: doc.id, status, expectedStatus: previous })
@@ -140,14 +144,16 @@
                 {#if doc.can.schedule}<Button variant="subtle" disabled={busy} onclick={async () => { if (await details.save()) scheduling = true }}>Schedule hearing</Button>{/if}
                 {#if doc.can.file}<Button variant="subtle" disabled={busy} onclick={async () => { if (await details.save()) filing = true }}>File in this case</Button>{/if}
                 {#if draft && editing}
-                    <Button disabled={busy} onclick={() => transition(doc.judicial ? 'issued' : 'filed')}>{doc.judicial ? 'Issue' : 'File with the court'}</Button>
+                    <Button disabled={busy || doc.visibility === 'public'} onclick={() => transition(doc.judicial ? 'issued' : 'filed')}>{doc.judicial ? 'Issue' : 'File with the court'}</Button>
                 {:else if doc.can.grant}
                     <Button variant="danger" disabled={busy} onclick={() => { note = ''; decision = 'denied' }}>Deny</Button>
                     <Button disabled={busy} onclick={() => { note = ''; decision = 'granted' }}>Grant</Button>
                 {/if}
             </div>
         </header>
-        {#if draft}
+        {#if draft && doc.visibility === 'public'}
+            <p class="notice" style="--tone: var(--tone-amber)">This older draft is hidden from the portal. Change Public to another visibility in Access before filing.</p>
+        {:else if draft}
             <p class="notice" style="--tone: var(--tone-blue)">Draft • Parties are notified when this is filed.</p>
         {:else if doc.can.grant}
             <p class="notice" style="--tone: var(--tone-amber)">Awaiting your ruling</p>
@@ -168,6 +174,9 @@
                     {#if editing && !draft && statuses.length > 1}
                         <div data-no-draft>
                             <Select label="Status" bind:value={statusChoice} options={statuses} disabled={busy} onchange={(value) => transition(value)} />
+                            {#if doc.visibility === 'public' && doc.can.rule}
+                                <p class="text-sm text-muted">To return to Draft, change Public to another visibility in Access first.</p>
+                            {/if}
                         </div>
                     {/if}
                 </Card>

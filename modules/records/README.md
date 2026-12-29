@@ -82,7 +82,11 @@ Rules beyond the foundation's:
 ## Field work
 
 - Start a report from a citizen and select witness, victim or suspect. Starting from a registered vehicle
-  records the plate and model after a server lookup. An unknown or scratched VIN is refused.
+  records the plate, model and verified registration. An unknown or scratched VIN is refused.
+  A later plate change keeps the original vehicle link. Owner and warrant details reflect the current registration.
+  For older reports and unverified plates, select the recorded plate to check today's registration separately.
+- If a colleague changes people or charges while you edit, the MDT refreshes both lists.
+  Review the new version and repeat the intended change. Reports linked to warrants must be retained.
 - **My location** fills the street when available. **Traffic stop** tries the street and the car ahead.
   A failed lookup still leaves a draft that can be completed by hand.
 - If the tab bar is full, close a tab and press **Traffic stop** again to reopen the saved draft.
@@ -140,8 +144,8 @@ Every callback takes and returns plain tables. Errors are codes, listed under th
 | `records.reports.last` | `reports.create` | Title, kind and location of the officer's own last report. Never one that is restricted, sealed, tagged or made from a call, and never people, charges or text |
 | `records.templates` / `records.saveTemplate` | `report_templates.view` / `.edit` | The department's wording per report kind; saving needs the `version` that was read |
 | `records.reports.update` | `reports.edit` | Title, kind, location, occurred |
-| `records.reports.people` | `reports.edit` | Up to 40 `{ citizenid, role }`; civilians also need `people.view` |
-| `records.reports.charges` | `reports.edit` | Up to 60 `{ id? , citizenid, chargeId, count }`; kept rows keep their copy, new rows copy the current law |
+| `records.reports.people` | `reports.edit` | Send `listVersion` from the report and up to 40 `{ citizenid, role }` entries. Civilians also need `people.view`. |
+| `records.reports.charges` | `reports.edit` | Send the same shared `listVersion` and up to 60 `{ id?, citizenid, chargeId, count }` entries. Reload after either edit or a `report_conflict` response. |
 | `records.reports.stage` | `reports.edit` | Police only. Send `{ id, status }` with `published` or `draft` to change stage. Returns the new status. |
 | `records.reports.submit` | `reports.edit` | Non-police only. Draft or returned → submitted. |
 | `records.reports.review` | `reports.approve` | Non-police only. Send `decision` (`approve`, `return` or `reopen`) and `note`. Notifies the author. |

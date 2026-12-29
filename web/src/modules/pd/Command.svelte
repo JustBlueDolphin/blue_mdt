@@ -6,6 +6,7 @@
     import { getPage } from '$lib/registry.js'
     import { consumeIntent, open, router } from '$lib/router.svelte.js'
     import { session } from '$lib/session.svelte.js'
+    import { toast } from '$lib/ui.svelte.js'
     import Avatar from '$lib/components/Avatar.svelte'
     import Badge from '$lib/components/Badge.svelte'
     import Chips from '$lib/components/Chips.svelte'
@@ -15,6 +16,7 @@
     import SearchInput from '$lib/components/SearchInput.svelte'
     import { trainingCall, trainingChannel, trainingDepartment } from './scope.js'
     import { problem } from './common.js'
+    import { accessLost, canContinue } from './dialog.js'
     import Personnel from './Personnel.svelte'
     import Catalog from './Catalog.svelte'
     import Entry from './Entry.svelte'
@@ -83,15 +85,6 @@
         if (listNode) listNode.scrollTop = 0
     }
     function edit(kind, item = null, draft = null) { dialog = { kind, item, draft } }
-    function canContinue(next) {
-        if (!dialog) return true
-        const { kind, item } = dialog
-        const required = { hire: 'hire', pay: 'pay', employment: 'employment', catalog: 'manage',
-            training: 'train', complete: 'train', grant: 'assign', remove: 'assign' }
-        if (!next.can[required[kind] ?? 'certify']) return false
-        if (kind === 'enrol') return next.catalog.some(c => c.id === item.id && c.rankLimit && !c.archived)
-        return !item?.file || next.rows.some(row => row.citizenid === item.file.member.citizenid)
-    }
     function switchPage(next) {
         page = next
         if (listNode) listNode.scrollTop = 0
@@ -126,21 +119,31 @@
             ...(certificate ? { certificate } : {}), ...(specialtyRank ? { specialtyRank } : {}), ...(target ? { citizenid: target } : {}) }
         let current = true
         loading = true
-        trainingCall('overview', payload).then(next => {
+        trainingCall('overview', payload).then(async next => {
             if (!current) return
+            const pending = dialog
+            if (pending) {
+                const allowed = await canContinue(pending, next, citizenid =>
+                    trainingCall('file', { department: payload.department, citizenid, perPage: 1 }))
+                if (!current) return
+                if (!allowed && dialog === pending) {
+                    dialog = null
+                    toast('This action is no longer available. The form has closed.', 'error')
+                }
+            }
             if (!next.rows.length && next.page > 1) {
                 page = Math.max(1, Math.ceil(next.total / next.perPage))
                 return
             }
             error = null
-            if (!canContinue(next)) dialog = null
             data = next
             if (!next.rows.some(row => row.citizenid === selected)) {
                 selected = next.rows[0]?.citizenid ?? null
             }
         }).catch(err => {
             if (!current) return
-            data = dialog = null
+            data = null
+            if (!dialog?.item?.file || accessLost(err)) dialog = null
             error = problem(err)
         }).finally(() => { if (current) loading = false })
         return () => { current = false }
@@ -302,7 +305,10 @@
                 else refresh()
             }} />
     {:else if dialog}
-        <Entry {department} {dialog} onclose={() => dialog = null} onsaved={member => { updated = member; refresh() }} />
+        {#key dialog}
+            <Entry {department} {dialog} checking={loading} checkFailed={!!error} retry={refresh}
+                onclose={() => dialog = null} onsaved={member => { updated = member; refresh() }} />
+        {/key}
     {/if}
 </div>
 

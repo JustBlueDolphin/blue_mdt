@@ -38,7 +38,7 @@
     // Rejoins when doc/id change or after a refusal. Unmounting releases the hold; the last one leaves (bounded).
     // Record refreshes replace the containing object even when the document is unchanged.
     // Key the hold by its identity so saving a title does not disconnect a writer mid-sentence.
-    const roomKey = $derived(readonly ? null : JSON.stringify([viewer.generation, doc, id, owner, attempt]))
+    const roomKey = $derived(readonly ? null : JSON.stringify([viewer.identity, doc, id, owner, attempt]))
     $effect(() => {
         if (!roomKey) return
         const { session: current, release } = untrack(() => openSession(doc, id, owner))
@@ -193,9 +193,13 @@
         {/if}
         {#if session?.draft && session.status === 'ready' && session.canEdit && editor}
             <div class="flex items-center justify-between gap-3 border-b border-line px-4 py-2" role="status">
-                <span class="text-[13px] text-muted">Some of your edits did not reach the server. They were kept.</span>
+                <span class="text-[13px] text-muted" aria-live="polite">
+                    {session.missingHistory
+                        ? 'Earlier edits are missing. Your draft is still saved. Retry after the document syncs or reopen it.'
+                        : 'Some of your edits did not reach the server. They were kept.'}
+                </span>
                 <span class="flex gap-3">
-                    <button class="label hover:text-text" onclick={restoreDraft}>Restore</button>
+                    <button class="label hover:text-text" onclick={restoreDraft}>{session.missingHistory ? 'Retry restore' : 'Restore'}</button>
                     <button class="label hover:text-text" onclick={() => session.dropDraft()}>Discard</button>
                 </span>
             </div>

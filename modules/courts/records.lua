@@ -10,6 +10,14 @@ return function(shared)
     -- Record types and the document body.
     mdt.record('court_doc', {
         onAccess = accessMarks('court_doc'),
+        -- Also guards legacy drafts whose envelope is still marked public.
+        publishable = function(ids)
+            local allowed = {}
+            for _, row in ipairs(MySQL.query.await('SELECT id, status FROM blue_mdt_courts_docs WHERE id IN (?)', { ids }) or {}) do
+                if shared.DOC_STATUS[row.status] and row.status ~= 'draft' then allowed[row.id] = true end
+            end
+            return allowed
+        end,
         label = 'Court document', permission = 'court', prefix = '#', icon = 'gavel', colour = '#ffa94d',
         route = { page = 'court-doc', param = 'id' },
         info = function(ids)

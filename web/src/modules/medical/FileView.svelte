@@ -7,10 +7,10 @@
     import Card from '$lib/components/Card.svelte'
     import Pagination from '$lib/components/Pagination.svelte'
     import BodyMap from './BodyMap.svelte'
-    import { money, summary, purposes, outcomes } from './common.js'
+    import { hasObservations, money, summary, purposes, outcomes } from './common.js'
 
     let { file, tab, page, settle = null, decideIcu = null, actions, chartActions = null, navigation = null, orderDetails = null } = $props()
-    const showMap = $derived(file.can?.treat && file.scene?.near)
+    const showMap = $derived(hasObservations(file))
     const details = $derived([
         ['Allergies', file.profile.allergies], ['Blood type', file.profile.blood],
         ['Conditions', file.profile.conditions], ['Regular medicine', file.profile.medicine],
@@ -34,7 +34,7 @@
             {#if file.can && file.icu?.active}<Badge status={{ label: 'In ICU', tone: 'amber' }} />{/if}
             <span>{file.id}</span>
             <span>{file.dob ? 'Born ' + file.dob : 'Date of birth unknown'}</span>
-            {#if file.can}<span>{file.scene.near ? 'Within 5 m' : 'Manual entry'}</span>{/if}
+            {#if file.can}<span>{file.scene?.near ? 'Within 5 m' : 'Manual entry'}</span>{/if}
         </div>
     </div>
     <div class="flex flex-wrap gap-2">{@render actions()}</div>

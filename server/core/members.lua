@@ -84,12 +84,9 @@ local function bestJobRole(dept, cid, job, grade, held)
     return best
 end
 
----Every member of these departments (or only `citizenid`, when given).
----@param deptIds integer[]
----@param citizenid string|string[]?
----@param includeRoles boolean? Server-only role IDs for exact audience checks. Never cached or sent to clients.
----@return table<string, MdtMemberEntry>
-function members.of(deptIds, citizenid, includeRoles)
+-- When collecting per-job grades we need only the IDs of existing players.
+-- Keep the same membership queries and invalidation checks for both callers.
+local function lookup(deptIds, citizenid, includeRoles, jobGrades)
     local jobs, jobList, roleIds = {}, {}, {}
     local filter = type(citizenid) == 'table' and citizenid or citizenid and { citizenid } or nil
     if filter and #filter == 0 then return {} end
@@ -126,7 +123,11 @@ function members.of(deptIds, citizenid, includeRoles)
         if not rows or stamp ~= epoch then return {}, 'stale' end
         for _, row in ipairs(rows) do
             for deptId, minGrade in pairs(jobs[row.job] or {}) do
-                if row.grade >= minGrade then
+                if row.grade >= minGrade and jobGrades then
+                    slot(row.citizenid, deptId)
+                    jobGrades[row.citizenid] = jobGrades[row.citizenid] or {}
+                    jobGrades[row.citizenid][row.job] = row.grade
+                elseif row.grade >= minGrade then
                     local s = slot(row.citizenid, deptId)
                     local dept = departments.get(deptId)
                     local candidate = bestJobRole(dept, row.citizenid, row.job, row.grade, s.roles)
@@ -172,7 +173,24 @@ function members.of(deptIds, citizenid, includeRoles)
         return {}
     end
 
+    local function checked(out)
+        if stamp ~= epoch then return {}, 'stale' end
+        for cid, version in pairs(versions) do
+            if version ~= (stamps[cid] or 0) then
+                if not filter then return {}, 'stale' end
+                for _, id in ipairs(filter) do if id == cid then return {}, 'stale' end end
+            end
+        end
+        return out
+    end
+
     local people, profiles = {}, {}
+    if jobGrades then
+        local rows = MySQL.query.await('SELECT citizenid FROM players WHERE citizenid IN (?)', { cids })
+        if not rows then return {}, 'stale' end
+        for _, row in ipairs(rows) do people[row.citizenid] = true end
+        return checked(people)
+    end
 
     for _, row in ipairs(MySQL.query.await('SELECT citizenid, charinfo, UNIX_TIMESTAMP(last_logged_out) AS lastSeen FROM players WHERE citizenid IN (?)', { cids }) or {}) do
         people[row.citizenid] = row
@@ -209,9 +227,32 @@ function members.of(deptIds, citizenid, includeRoles)
         end
     end
 
-    if stamp ~= epoch then return {}, 'stale' end
-    for cid, version in pairs(versions) do
-        if version ~= (stamps[cid] or 0) and (not filter or (function() for _, id in ipairs(filter) do if id == cid then return true end end return false end)()) then return {}, 'stale' end
+    return checked(out)
+end
+
+---Every member of these departments (or only `citizenid`, when given).
+---@param deptIds integer[]
+---@param citizenid string|string[]?
+---@param includeRoles boolean? Server-only role IDs for exact audience checks. Never cached or sent to clients.
+---@return table<string, MdtMemberEntry>
+function members.of(deptIds, citizenid, includeRoles)
+    return lookup(deptIds, citizenid, includeRoles)
+end
+
+-- Each snapshot combines one active job with all unscoped grants, including
+-- denies elsewhere. A grant alone can establish membership if the person has
+-- no qualifying job. Never cache these actors.
+function members.jobSnapshots(deptId, citizenids)
+    local jobs, out = {}, {}
+    local found, err = lookup({ deptId }, citizenids, false, jobs)
+    if err then return nil, err end
+    for cid in pairs(found) do
+        local list = {}
+        for job, grade in pairs(jobs[cid] or {}) do
+            list[#list + 1] = actor.jobSnapshot(cid, job, grade)
+        end
+        if #list == 0 then list[1] = actor.jobSnapshot(cid) end
+        out[cid] = list
     end
     return out
 end

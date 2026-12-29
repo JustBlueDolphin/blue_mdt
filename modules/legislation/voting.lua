@@ -36,6 +36,10 @@ return function(shared)
         return t
     end
 
+    local function quorumNeeded(count, percent)
+        return math.max(1, math.ceil(count * percent / 100))
+    end
+
     ---Pass or fail: quorum is the share of voters who must vote; majority is the share of yes among yes and no
     ---votes that must be exceeded. Abstentions count for quorum only.
     ---@param t { yes: integer, no: integer, abstain: integer }
@@ -44,7 +48,7 @@ return function(shared)
     ---@param majority integer percent
     local function outcome(t, voters, quorum, majority)
         local cast = t.yes + t.no + t.abstain
-        local needed = math.max(1, math.ceil(voters * quorum / 100))
+        local needed = quorumNeeded(voters, quorum)
         local quorate = cast >= needed
         return {
             yes = t.yes, no = t.no, abstain = t.abstain, cast = cast, voters = voters, needed = needed,
@@ -59,7 +63,9 @@ return function(shared)
 
     ---The bill's status update. extras: { { column, value, expression? } }; column names are constants from this file.
     local function statusUpdate(id, from, to, extras)
-        local sets, values = { 'status = ?' }, { to }
+        -- A return and resubmission must invalidate earlier reviews even when
+        -- the structured fields did not change (the document may have).
+        local sets, values = { 'status = ?', 'draft_revision = draft_revision + 1' }, { to }
         for _, e in ipairs(extras or {}) do
             sets[#sets + 1] = ('%s = %s'):format(e[1], e[3] or '?')
             if e[2] ~= nil or not e[3] then values[#values + 1] = e[2] end
@@ -69,9 +75,11 @@ return function(shared)
     end
 
     ---A `check` for the checked update: the bill is still in `from`, read under its lock right before the write.
-    local function statusIs(id, from, code)
+    local function statusIs(id, from, code, revision)
         return function()
-            if MySQL.scalar.await('SELECT status FROM blue_mdt_legislation_bills WHERE id = ?', { id }) ~= from then return false, code or 'bad_status' end
+            local row = MySQL.single.await('SELECT status, draft_revision FROM blue_mdt_legislation_bills WHERE id = ?', { id })
+            if not row or row.status ~= from then return false, code or 'bad_status' end
+            if revision and row.draft_revision ~= revision then return false, 'revision_conflict' end
             return true
         end
     end
@@ -85,9 +93,9 @@ return function(shared)
     ---Moves a bill between statuses, holding the bill and its document rooms (the text turns read only or
     ---editable in the same step). `action` is the permission checked on the bill at commit: nil for bills.edit,
     ---'review' for bills.review. Both act only on the owning department's bills.
-    local function setStatus(a, id, from, to, extras, summary, action)
+    local function setStatus(a, id, from, to, extras, summary, action, revision)
         local ok, err = mdt.docs.lock('bill', id, function()
-            return mdt.records.update(a, 'bill', id, { statusUpdate(id, from, to, extras) }, { action = action, check = statusIs(id, from) })
+            return mdt.records.update(a, 'bill', id, { statusUpdate(id, from, to, extras) }, { action = action, check = statusIs(id, from, nil, revision) })
         end)
         if not ok then return nil, err end
         recordStep(a, id, from, to, summary)
@@ -127,59 +135,87 @@ return function(shared)
         return result
     end
 
-    -- This snapshot includes offline members and every qualifying role. The
-    -- live bill and permission checks still apply to each ballot.
-    local function eligible(dept, role, membership)
-        if not dept.roleBased then return role and membership.rank >= role.rank end
-        local held = membership.roles
-        if not held then return false end
-        if role then return held[role.id] == true end
-
-        local granted = dept.everyone and dept.everyone['bills.vote']
-        for _, r in ipairs(dept.roles) do
-            if held[r.id] then
-                local effect = r.effective['bills.vote']
-                if effect == false then return false end
-                if effect or r.admin then granted = true end
+    -- A qualifying job must supply both the selected role and the right to
+    -- vote on this bill. Resolve all jobs before counting a person once.
+    local function electorateOf(env, input, quorum, handover)
+        if not input then return nil, 'too_many_voters' end
+        local list = {}
+        local preview = { eligible = 0, needed = 1, outside = 0, noView = 0, noVote = 0, overLimit = 0 }
+        local dept = env and mdt.directory.get(env.department)
+        local role, people
+        if not dept then return nil, 'no_voters' end
+        if input.mode == 'permission' then
+            if not handover or not dept.roleBased or not shared.COURT[dept.type] or input.department ~= dept.id then
+                return nil, 'no_voters'
             end
-        end
-        return granted == true
-    end
-
-    local function electorateOf(bill)
-        local input = validate.json(bill.voters, {})
-        local role, dept
-        if type(input) == 'table' and input.mode == 'permission' then
-            -- This mode is written only by handover. A draft cannot specify a
-            -- department or permission, even if a client submits those fields.
-            local env = bill.origin and mdt.records.envelope('bill', bill.id)
-            dept = env and mdt.directory.get(env.department)
-            if not dept or not dept.roleBased or not shared.COURT[dept.type] or input.department ~= dept.id then return nil, 'no_voters' end
+        elseif input.mode == 'role' then
+            role = input.role and mdt.directory.role(input.role)
+            if not role or role.department ~= dept.id then
+                preview.invalidRole = true
+                return list, preview
+            end
         else
-            local voters = cleanVoters(input)
-            if voters.mode == 'people' then
-                if #voters.people == 0 then return nil, 'no_voters' end
-                return voters.people
-            end
-            role = voters.role and mdt.directory.role(voters.role)
-            dept = role and mdt.directory.get(role.department)
-            if not dept then return nil, 'no_voters' end
+            people = input.people or {}
+            preview.outside = #people
         end
 
-        local found, err = mdt.members.of({ dept.id }, nil, dept.roleBased)
+        local snapshots, err = mdt.members.jobSnapshots(dept.id, people)
         if err then return nil, err end
-        local out = {}
-        for cid, member in pairs(found) do
-            for _, m in ipairs(member.memberships) do
-                if m.department == dept.id and eligible(dept, role, m) then out[#out + 1] = cid; break end
+        for cid, jobs in pairs(snapshots) do
+            if people then preview.outside = preview.outside - 1 end
+            local excluded
+            for _, candidate in ipairs(jobs) do
+                local m = candidate.memberships[dept.id]
+                if m and (not role or (dept.roleBased and m.roles[role.id]) or (not dept.roleBased and m.rank >= role.rank)) then
+                    if not mdt.access.permitsSnapshot(candidate, 'bills.view', env) then
+                        excluded = excluded or 'noView'
+                    elseif not mdt.access.permitsSnapshot(candidate, 'bills.vote', env) then
+                        excluded = 'noVote'
+                    else
+                        list[#list + 1] = cid
+                        excluded = nil
+                        break
+                    end
+                end
             end
+            if excluded then preview[excluded] = preview[excluded] + 1 end
         end
-        if #out == 0 then return nil, 'no_voters' end
-        table.sort(out)
-        while #out > MAX_VOTERS do out[#out] = nil end
-        return out
+        table.sort(list)
+        preview.overLimit = math.max(0, #list - MAX_VOTERS)
+        while #list > MAX_VOTERS do list[#list] = nil end
+        preview.eligible = #list
+        preview.needed = quorumNeeded(#list, quorum)
+        return list, preview
     end
 
+    local function savedVoters(bill)
+        local voters = validate.json(bill.voters, {})
+        if type(voters) == 'table' and voters.mode == 'permission' then return voters end
+        return cleanVoters(voters)
+    end
+
+    -- Only editors can try a proposed selection. Reviewers see aggregate
+    -- counts for the saved rules, including Justice's handover audience.
+    mdt.callback('legislation.previewVoters', { read = true, perm = 'bills.view', cost = 2 }, function(a, data)
+        local id = validate.id(data.id)
+        if not id then return nil, 'bad_request' end
+        local env = mdt.records.envelope('bill', id)
+        if not env or not mdt.can(a, 'bills.view', env, shared.SILENT) then return nil, 'restricted' end
+        local bill = loadBill(id)
+        if not bill or (bill.status ~= 'draft' and bill.status ~= 'review') then return nil, 'bad_status' end
+        local draft = bill.status == 'draft'
+        if not mdt.can(a, draft and 'bills.edit' or 'bills.review', env, shared.SILENT) then return nil, 'no_permission' end
+        if bill.draft_revision ~= validate.int(data.revision, 1) then return nil, 'revision_conflict' end
+        local input, quorum = savedVoters(bill), bill.quorum
+        if draft then
+            if data.voters ~= nil then input = cleanVoters(data.voters) end
+            if data.quorum ~= nil then quorum = validate.int(data.quorum, 0, 100) end
+            if not quorum then return nil, 'bad_settings' end
+        end
+        local list, preview = electorateOf(env, input, quorum, bill.origin ~= nil)
+        if not list then return nil, preview end
+        return preview
+    end)
 
     ---Text with something in it: words, or at least one reference chip.
     local function hasText(html)
@@ -191,21 +227,29 @@ return function(shared)
     ---Opens the vote holding the bill and its document rooms: what the rooms accepted is saved first, then the
     ---bill is re-read and its text frozen in the same step as the status change. Edits after this never reach
     ---the law, and a bill with no text (or text this actor cannot read) is refused.
-    local function openVote(a, id, from, action)
+    local function openVote(a, id, from, action, revision)
         local bill, list
         local ok, err = mdt.docs.lock('bill', id, function()
             bill = loadBill(id)
             if not bill or bill.status ~= from then return nil, 'bad_status' end
-            local reason
-            list, reason = electorateOf(bill)
-            if not list then return nil, reason end
+            if bill.draft_revision ~= revision then return nil, 'revision_conflict' end
             if not mdt.docs.canRead(a, mdt.docs.type('legislation.bill'), id) then return nil, 'restricted' end
             local html = mdt.docs.html(a, 'legislation.bill', id)
             if not hasText(html) then return nil, 'empty_text' end
-            return mdt.records.update(a, 'bill', id, { statusUpdate(id, from, 'vote', {
-                { 'electorate', json.encode(list) }, { 'vote_html', html }, { 'vote_opened_at', nil, 'NOW()' },
-                { 'vote_deadline', bill.vote_hours, 'DATE_ADD(NOW(), INTERVAL ? HOUR)' },
-            }) }, { action = action, check = statusIs(id, from) })
+            -- The document lock already holds the record lock. Rebuild the
+            -- statement inside check so policy retries also refresh eligibility.
+            local statements = { {} }
+            return mdt.records.update(a, 'bill', id, statements, { action = action, check = function(_, env)
+                local preview
+                list, preview = electorateOf(env, savedVoters(bill), bill.quorum, bill.origin ~= nil)
+                if not list then return false, preview end
+                if #list < preview.needed then return false, 'no_voters' end
+                statements[1] = statusUpdate(id, from, 'vote', {
+                    { 'electorate', json.encode(list) }, { 'vote_html', html }, { 'vote_opened_at', nil, 'NOW()' },
+                    { 'vote_deadline', bill.vote_hours, 'DATE_ADD(NOW(), INTERVAL ? HOUR)' },
+                })
+                return true
+            end })
         end)
         if not ok then return nil, err end
         recordStep(a, id, from, 'vote', 'Vote opened')

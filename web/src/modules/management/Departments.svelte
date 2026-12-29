@@ -7,13 +7,17 @@
     import Setting from './Setting.svelte'
     import ColourField from './ColourField.svelte'
     import { open } from '$lib/router.svelte.js'
-    import { confirm } from '$lib/ui.svelte.js'
+    import { getPage } from '$lib/registry.js'
+    import { can, session } from '$lib/session.svelte.js'
+    import { confirm, toast } from '$lib/ui.svelte.js'
     import Modal from '$lib/components/Modal.svelte'
     import Select from '$lib/components/Select.svelte'
     import ServiceSelect from '$lib/components/ServiceSelect.svelte'
     import { serviceDetails } from '$lib/services.js'
     import TextField from '$lib/components/TextField.svelte'
-    import { administratorSummary, save } from './api.js'
+    import { administratorSummary, explain, mcall, save } from './api.js'
+    import PayGrades from '../pd/PayGrades.svelte'
+    import { affectedOverrides } from '../pd/payImpact.js'
 
     let { overview, dept = null } = $props()
 
@@ -30,6 +34,9 @@
     let creating = $state(null)
     let administrator = $state(null)
     let newJob = $state(null)
+    let jobCatalog = $state([])
+    let overrides = $state([])
+    let review = $state(null)
     let preset = $state('')
     const conflict = $derived(creating && overview.departments.find(d =>
         d.short.toUpperCase() === creating.short.trim().toUpperCase()))
@@ -49,14 +56,37 @@
         if (!dept) return
         form = fromDept(dept)
         jobs = dept.jobs.map((j) => ({ ...j }))
+        jobCatalog = overview.jobs
+        overrides = overview.payOverrides ?? []
+        review = null
     })
 
-    const jobInfo = (name) => overview.jobs.find((j) => j.name === name)
+    const jobInfo = (name) => jobCatalog.find((j) => j.name === name)
     const gradeOptions = (name) => (jobInfo(name)?.grades ?? []).map((g) => ({ value: g.level, label: `${g.name} (${g.level})` }))
-    const jobOptions = $derived(overview.jobs.filter((j) => !jobs.some((m) => m.job === j.name)).map((j) => ({ value: j.name, label: `${j.label} (${j.name})` })))
+    const jobOptions = $derived(jobCatalog.filter((j) => !jobs.some((m) => m.job === j.name)).map((j) => ({ value: j.name, label: `${j.label} (${j.name})` })))
     const dirty = $derived(dept && JSON.stringify(form) !== JSON.stringify(fromDept(dept)))
     const jobsDirty = $derived(dept && JSON.stringify(jobs) !== JSON.stringify(dept.jobs))
     const jobsValid = $derived(jobs.every(job => Number.isInteger(job.minGrade) && job.minGrade >= 0 && job.minGrade <= 255))
+    const typeImpact = $derived(dept?.type === 'police' && form.type !== dept.type
+        ? overrides.filter(o => o.department === dept.id) : [])
+    const jobImpact = $derived(dept && jobsDirty ? affectedOverrides(overrides, dept, jobs) : [])
+
+    // Refresh the warning and grade titles without discarding pending changes.
+    let latest = 0
+    async function refreshOverrides() {
+        const original = overview
+        const request = ++latest
+        try {
+            const next = await mcall('management.overview')
+            if (overview !== original || request !== latest) return
+            overrides = next.payOverrides ?? []
+            jobCatalog = next.jobs
+        } catch (err) { toast(explain(err), 'error') }
+    }
+    function saveError(err) {
+        toast(explain(err), 'error')
+        if ((err?.code ?? err) === 'pay_overrides') refreshOverrides()
+    }
 
     async function saveDetails() {
         if (busy || !dept || !dirty) return
@@ -72,7 +102,7 @@
                 })
                 if (!ok || dept?.id !== id || dept.type !== type) return
             }
-            await save('management.department.save', { id, ...rest, logo: logo.trim() || false })
+            await save('management.department.save', { id, ...rest, logo: logo.trim() || false }, 'Saved', saveError)
         } finally {
             busy = false
         }
@@ -82,7 +112,7 @@
         if (busy || !jobsDirty || !jobsValid) return
         busy = true
         try {
-            await save('management.department.jobs', { id: dept.id, jobs: jobs.map(({ job, minGrade }) => ({ job, minGrade })) })
+            await save('management.department.jobs', { id: dept.id, jobs: jobs.map(({ job, minGrade }) => ({ job, minGrade })) }, 'Saved', saveError)
         } finally { busy = false }
     }
 
@@ -118,6 +148,21 @@
         if (ok && dept?.id === id) await save('management.department.delete', { id }, 'Department deleted')
     }
 </script>
+
+{#snippet affected(items)}
+    {#if items.length}
+        {@const mine = items.filter(o => o.department === session.me?.primary && o.job === session.me?.job)}
+        <div class="flex flex-col items-start gap-2 text-sm">
+            <p class="wrap-anywhere text-muted" role="status">
+                Before saving, clear the overrides for <strong>{items.map(o => o.job + ' grade ' + o.level).join(', ')}</strong>
+                in PD Command → Ranks and pay.
+            </p>
+            {#if mine.length && can('pd.pay') && getPage('pd')}
+                <Button variant="subtle" size="sm" disabled={busy} onclick={() => review = mine}>Review {mine[0].job} overrides</Button>
+            {/if}
+        </div>
+    {/if}
+{/snippet}
 
 {#snippet details(values, editable, canChangeType)}
     <div class="flex flex-wrap gap-3">
@@ -156,6 +201,7 @@
                     {/if}
                 {/snippet}
                 <div class="part flex flex-col gap-3">{@render details(form, dept.can.manage, overview.superadmin)}</div>
+                {@render affected(typeImpact)}
                 {#if overview.superadmin}<div class="part">{@render adminActions()}</div>{/if}
             </Card>
 
@@ -194,6 +240,7 @@
                     <p class="text-sm text-dim">No one joins by job yet.{dept.can.jobs ? ' Add a job below.' : ''}</p>
                 {/each}
                 {#if dept.can.jobs}
+                    {@render affected(jobImpact)}
                     {#if !jobsValid}<p class="text-sm text-danger" role="alert">Minimum grades must be whole numbers from 0 to 255.</p>{/if}
                     <div class="flex flex-wrap items-end gap-2">
                         <Select label="New job" bind:value={newJob} options={jobOptions} placeholder="Choose a job" class="max-w-72 min-w-36 flex-1" />
@@ -203,6 +250,11 @@
             </Card>
         </div>
     </div>
+{/if}
+
+{#if review && review[0].job === session.me?.job && review[0].department === session.me?.primary && can('pd.pay') && getPage('pd')}
+    <PayGrades department={review[0].department} clearLevels={review.map(o => o.level)}
+        onclose={() => { review = null; refreshOverrides() }} onsaved={refreshOverrides} />
 {/if}
 
 {#if creating}

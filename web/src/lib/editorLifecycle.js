@@ -1,30 +1,22 @@
 const editors = new Set()
 export function registerEditor(editor) { editors.add(editor); return () => editors.delete(editor) }
 export function discardEditors() { for (const editor of [...editors]) editor.discard() }
-// A publication marker must follow a confirmed snapshot of this exact report.
+// A workflow change must follow a confirmed snapshot of this exact editable document.
 // A missing editor is not equivalent to an editor with no outstanding changes.
 export async function saveEditor(owner, docType, id, timeout = 10000) {
     const editor = [...editors].find(e => e.docType === docType && e.id === String(id) && e.heldBy(owner) && !e.ended)
     const ready = () => editor && editors.has(editor) && editor.heldBy(owner) && !editor.ended &&
         editor.status === 'ready' && editor.canEdit && !editor.draft && !editor.parked
-    if (!ready()) throw new Error('The narrative is not ready. Check your access and any unsent edits, then try again.')
+    if (!ready()) throw new Error('The document is not ready. Open the editor and check your access and any unsent edits, then try again.')
     // A parked update can outlive this request. Stop waiting without discarding the queued text.
     let timer
     try {
         await Promise.race([editor.save(), new Promise((_, reject) => {
-            timer = setTimeout(() => reject(new Error('Save has not been confirmed. Keep the report open and retry.')), timeout)
+            timer = setTimeout(() => reject(new Error('Save has not been confirmed. Keep the document open and retry.')), timeout)
         })])
     } finally { clearTimeout(timer) }
     if (!ready() || editor.journal || editor.updates.pending.length) {
-        throw new Error('The narrative changed while it was saving. Check the latest text and save again.')
-    }
-}
-// Before a workflow change locks the text, send even the last keystroke.
-export async function flushEditors(owner) {
-    for (const editor of [...editors]) {
-        if (!editor.heldBy(owner)) continue
-        if (editor.status !== 'ready' || editor.draft || editor.parked) throw new Error('editor_not_ready')
-        await editor.flush()
+        throw new Error('The document changed while it was saving. Check the latest text and save again.')
     }
 }
 export async function closeEditors(notice, timeout = 2000) {

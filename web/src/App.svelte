@@ -2,7 +2,7 @@
     import { onMount } from 'svelte'
     import { applyTheme, fetchNui, onMessage } from '$kit'
     import { setConfig } from '$lib/config.js'
-    import { flushLayout, restore, router } from '$lib/router.svelte.js'
+    import { canExit, flushLayout, restore, router } from '$lib/router.svelte.js'
     import { session, setSession } from '$lib/session.svelte.js'
     import { loadTags } from '$lib/tags.svelte.js'
     import { settleConfirm, ui } from '$lib/ui.svelte.js'
@@ -30,6 +30,7 @@
     })
     onMessage('close', () => {
         session.open = false
+        session.identity++
         session.generation++
         ui.palette = false
         ui.toasts = []
@@ -39,25 +40,48 @@
         if (data?.generation !== undefined) session.policyGeneration = data.generation
         session.generation++
         if (data?.refresh && session.open && session.mode === 'mdt') {
-            await refreshOrClose(async () => setSession('mdt', await call('mdt.session')), exit)
+            const identity = ++session.identity
+            await refreshOrClose(async () => {
+                const next = await call('mdt.session')
+                if (identity === session.identity) setSession('mdt', next)
+            }, () => {
+                if (identity === session.identity) return exit(true)
+            })
         }
         if (session.open && session.mode === 'mdt') loadTags(true)
     })
 
-    let closing = false
-    async function exit() {
-        if (closing) return
-        closing = true
+    let closing = null
+    async function exit(force = false) {
+        if (!session.open || (closing && force !== true)) return
+        const attempt = closing = {}
+        const identity = session.identity
+        const current = () => closing === attempt && session.open && identity === session.identity
+        if (force === true) settleConfirm(false)
+        try {
+            if (force !== true && (ui.confirm || !await canExit())) return
+            if (!current()) return
+            await finishExit(current)
+        } finally {
+            if (closing === attempt) closing = null
+        }
+    }
+
+    async function finishExit(current) {
         try {
             await fetchNui('requestClose')
+            if (!current()) return
             await Promise.all([closeEditors(toast), Promise.race([flushLayout(), new Promise(resolve => setTimeout(resolve, 400))])])
-            await fetchNui('close')
+            if (current()) await fetchNui('close')
         } catch {
+            if (!current()) return
             fetchNui('close').catch(() => {})
             discardEditors(); toast('MDT closed; unsent edits were kept as drafts.', 'error') }
-        finally { closing = false }
     }
-    onMessage('requestClose', exit)
+    onMessage('requestClose', request => {
+        if (request?.ticket) fetchNui('closeReview', { ticket: request.ticket }).catch(() => {})
+        exit()
+    })
 
     onMount(async () => {
         const config = await fetchNui('getConfig')
@@ -70,7 +94,7 @@
 
 <main data-reading={router.reading} class="h-full" class:invisible={ui.capturing}>
     {#if session.open}
-        <NoticeGate onexit={exit}>
+        <NoticeGate onexit={() => exit(true)}>
             <Shell onexit={exit} />
         </NoticeGate>
     {/if}

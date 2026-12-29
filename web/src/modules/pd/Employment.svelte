@@ -101,7 +101,7 @@
     {:else if hiring && data?.can.hire && !candidate}
         <div class="flex flex-wrap items-center gap-2">
             <div class="min-w-0 flex-1">
-                <h3 class="font-semibold wrap-anywhere">{data.job.label}</h3>
+                <h3 class="font-semibold wrap-anywhere">{data.job.label} · {data.job.name}</h3>
                 <p class="text-sm text-muted">Candidates within {data.hireRange} m · Entry grade {data.hireGrade.name}</p>
             </div>
             <Button variant="subtle" size="sm" onclick={load}>Refresh</Button>
@@ -124,7 +124,7 @@
                 {/each}
             </div>
         {:else}
-            <p class="text-sm text-muted" role="status">No eligible candidates nearby. Ask them to stand within {data.hireRange} m and refresh.</p>
+            <p class="text-sm text-muted" role="status">No eligible candidates for {data.job.name} within {data.hireRange} m. Ask the candidate to move closer and refresh.</p>
         {/if}
     {:else if data && person}
         <div class="flex flex-wrap items-center gap-3">
@@ -144,7 +144,7 @@
             <strong>{hiring ? data.hireGrade.name : person.gradeName} · Grade {hiring ? data.hireGrade.level : person.grade}</strong>
         </div>
         {#if hiring}
-            <p class="text-sm text-muted">The candidate must accept the offer. They keep their current job and can switch to police duty. If unemployed, they start with this job selected.</p>
+            <p class="text-sm text-muted">The candidate must accept the offer for <strong>{data.job.name}</strong> and have a free job slot. They keep their active job unless unemployed. Other jobs in this department stay on file.</p>
             {#if data.defaultRole}
                 <p class="text-sm text-muted wrap-anywhere">With this job selected, the recruit gets the <strong>{data.defaultRole}</strong> MDT role automatically. Assign extra roles separately.</p>
             {:else if data.defaultRole === false}

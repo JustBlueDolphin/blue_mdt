@@ -1,6 +1,7 @@
 <script>
     // Who votes on a bill and how, and once the vote is open the count and the vote buttons.
     import { Button } from '$kit'
+    import { call, onPush } from '$lib/api.js'
     import { session } from '$lib/session.svelte.js'
     import Badge from '$lib/components/Badge.svelte'
     import Card from '$lib/components/Card.svelte'
@@ -9,9 +10,9 @@
     import Select from '$lib/components/Select.svelte'
     import TextField from '$lib/components/TextField.svelte'
 
-    import { BILL_STATUS, voterRoles } from './util.js'
+    import { BILL_STATUS, say, voterRoles } from './util.js'
 
-    let { bill, form = $bindable(), editing = false, busy = false, onvote } = $props()
+    let { bill, form = $bindable(), preview = $bindable(), previewVersion, editing = false, busy = false, onvote, onstale } = $props()
 
     const modes = [{ value: 'people', label: 'Named people' }, { value: 'role', label: 'By role' }]
     const choices = {
@@ -19,7 +20,39 @@
         no: { label: 'No', tone: 'red' },
         abstain: { label: 'Abstain', tone: 'grey' },
     }
-    const roles = $derived(voterRoles(session.departments))
+    const roles = $derived(voterRoles(session.departments.filter(d => d.id === bill.department)))
+    const checking = $derived((editing && !bill.toJustice) || bill.can.review)
+    let retry = $state(0)
+    let error = $state('')
+    $effect(() => onPush('policy.changed', event => {
+        if (!event?.record || (event.record.type === 'bill' && event.record.id === bill.id)) retry++
+    }))
+    $effect(() => {
+        retry
+        previewVersion
+        preview = null
+        error = ''
+        if (!checking) return
+        const data = { id: bill.id, revision: bill.revision }
+        if (editing) {
+            data.quorum = Number(form.quorum)
+            data.voters = form.voters.mode === 'role'
+                ? { mode: 'role', role: form.voters.role }
+                : { mode: 'people', people: [...form.voters.people] }
+        }
+        let active = true
+        const timer = setTimeout(async () => {
+            try {
+                const result = await call('legislation.previewVoters', data)
+                if (active) preview = result
+            } catch (err) {
+                if (!active) return
+                error = say(err)
+                if (!busy && ['revision_conflict', 'bad_status'].includes(err.code)) onstale()
+            }
+        }, 200)
+        return () => { active = false; clearTimeout(timer) }
+    })
     const voterPeople = $derived((form?.voters.people ?? []).map((id) => ({ type: 'person', id })))
     const audience = $derived.by(() => {
         if (bill.voterCount) return bill.voterCount
@@ -53,6 +86,31 @@
             <div><dt>Quorum</dt><dd>{bill.quorum}%</dd></div>
             <div><dt>Majority</dt><dd>Over {bill.majority}%</dd></div>
         </dl>
+    {/if}
+
+    {#if checking}
+        <div class="flex flex-col gap-1 border-t border-line pt-3 text-[13px] text-muted" role="status">
+            {#if error}
+                <p class="text-danger">{error}</p>
+            {:else if preview}
+                {#if preview.eligible >= preview.needed}
+                    <p class="font-semibold text-text">{preview.eligible} eligible, including offline members. Quorum requires {preview.needed}.</p>
+                {:else if preview.invalidRole}
+                    <p class="text-danger">Choose a role in the department that owns this bill.</p>
+                {:else}
+                    <p class="text-danger">Nobody selected can vote. {editing ? 'Choose other voters or check permissions.' : 'Check permissions or return the bill to draft.'}</p>
+                {/if}
+                {#if preview.outside}<p>Outside this department or unavailable ({preview.outside})</p>{/if}
+                {#if preview.noView}<p>Cannot read this bill ({preview.noView})</p>{/if}
+                {#if preview.noVote}<p>No permission to vote on this bill ({preview.noVote})</p>{/if}
+                {#if preview.overLimit}<p>Beyond the 200-voter limit ({preview.overLimit})</p>{/if}
+            {:else}
+                <p>Checking voter eligibility…</p>
+            {/if}
+            {#if error || preview}
+                <Button size="sm" variant="subtle" class="self-start" disabled={busy} onclick={() => retry++}>Check again</Button>
+            {/if}
+        </div>
     {/if}
 
     {#if bill.status === 'vote' || bill.result}

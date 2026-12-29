@@ -21,7 +21,11 @@ end
 ---@param handler fun(data: any): any
 function nui.on(name, handler)
     RegisterNUICallback(name, function(data, cb)
-        local result = handler(data)
+        local ok, result = pcall(handler, data)
+        if not ok then
+            cb({ ok = false, error = 'no_response' })
+            return
+        end
         cb(result == nil and 1 or result)
     end)
 end
@@ -49,19 +53,37 @@ local function finishClose()
     TriggerEvent('blue_mdt:client:closed', was)
 end
 
-function nui.close()
-    if not mode then return end
+-- A native Close export can reach an unresponsive page. Acknowledge the
+-- request before showing any prompt so a slow decision never discards edits.
+local review = 0
+local function watchClose(ticket)
     local closingGeneration = openGeneration
-    nui.send('requestClose')
     SetTimeout(3000, function()
-        if mode and openGeneration == closingGeneration then
+        if mode and openGeneration == closingGeneration and (not ticket or ticket == review) then
             lib.notify({ description = 'MDT closed. Unsent edits may have been discarded.', type = 'error' })
             finishClose()
         end
     end)
 end
 
-nui.on('requestClose', function() nui.close(); return true end)
+function nui.close()
+    if not mode then return end
+    review = review + 1
+    watchClose(review)
+    nui.send('requestClose', { ticket = review })
+end
+
+nui.on('closeReview', function(data)
+    if data and data.ticket == review then review = review + 1 end
+    return true
+end)
+
+nui.on('requestClose', function()
+    if not mode then return false end
+    review = review + 1
+    watchClose()
+    return true
+end)
 nui.on('close', finishClose)
 RegisterNetEvent('blue_mdt:client:logout', function()
     local was = mode

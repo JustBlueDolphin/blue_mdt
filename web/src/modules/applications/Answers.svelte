@@ -2,7 +2,7 @@
     import { tick } from 'svelte'
     import { array, responseError, reusableAnswers } from './common.js'
 
-    let { questions, answers = $bindable({}) } = $props()
+    let { questions, answers = $bindable({}), disabled = false } = $props()
     const uid = $props.id()
     let errors = $state({})
     let root = $state()
@@ -48,7 +48,7 @@
         {@const key = 'q' + (i + 1)}
         {@const id = uid + '-' + key}
         {@const hint = errors[key] ? id + '-error' : undefined}
-        <fieldset class="min-w-0" onfocusout={event => blur(event, key, question)}>
+        <fieldset class="min-w-0" {disabled} onfocusout={event => blur(event, key, question)}>
             <legend class="mb-2 text-sm font-semibold wrap-anywhere">
                 {i + 1}. {question.label}
                 <span class="text-xs font-normal text-muted">{question.required ? '(required)' : '(optional)'}</span>

@@ -108,6 +108,7 @@ const ERRORS = {
     bad_doc: 'That court document cannot be found or is not visible to you.',
     bad_judge: 'The judge must be a known person.',
     bad_status: 'This was already decided. Reload it.',
+    unpublish_first: 'Change Public to another visibility in Access before changing draft status.',
     own_filing: 'Another judge must rule on your filing.',
     own_request: 'Someone else must decide your own discovery request.',
     too_many_requests: 'You already have five open discovery requests on this document.',

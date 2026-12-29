@@ -105,6 +105,7 @@ return function(mdt, helpers)
         local ok, err = system.update('warrant', row.id, { statement }, { reason = 'People: warrant ' .. row.status .. ' -> ' .. to, check = function()
             local live = read(row.id)
             if not live or live.status ~= row.status then return false, 'bad_transition' end
+            if to == 'served' and tonumber(live.expired) == 1 then return false, 'bad_transition' end
             local allowed, why = may(a, live, to)
             return allowed, why or 'no_permission'
         end })
@@ -147,6 +148,109 @@ return function(mdt, helpers)
         withdrawn = { from = { requested = true, denied = true }, summary = 'Request withdrawn' },
         requested = { from = { denied = true, withdrawn = true }, summary = 'Warrant asked for again' },
     }
+
+    local function reportDepartment(a)
+        if a.superadmin then return a.primary end
+        local common = require 'modules.records.common'
+        local create, edit = mdt.granting(a, 'reports.create'), mdt.granting(a, 'reports.edit')
+        local department = common.has(create, a.primary) and a.primary or create[1]
+        if department and common.has(edit, department) and mdt.can(a, 'reports.view', nil, silent) then return department end
+    end
+
+    local function canReadArrest(a, row)
+        return not row.scope and mdt.loaded('records') and mdt.can(a, 'people.view', { type = 'person', id = row.citizenid }, silent)
+            and (not row.report_id or mdt.can(a, 'reports.view', { type = 'report', id = row.report_id }, silent))
+    end
+
+    -- A standalone warrant has no charge source yet. Bind the new report, its
+    -- suspect and charges and service in the same transaction as its envelope.
+    local function newArrest(a, row, report)
+        local department = reportDepartment(a)
+        if not department then return nil, 'no_permission' end
+        local issued = v.json(row.charges, {})
+        if type(issued) ~= 'table' then return nil, 'charge_unavailable' end
+        local originals = {}
+        for _, charge in ipairs(issued) do
+            if type(charge) ~= 'table' or not v.id(charge.id) then return nil, 'charge_unavailable' end
+            charge.count = charge.count or 1
+            originals[charge.id] = charge
+        end
+        local copies, err = charges(issued)
+        if not copies then return nil, err end
+        local title, occurred = v.text('Arrest on warrant: ' .. row.title, 160), os.time()
+        local statements = {
+            { query = [[UPDATE blue_mdt_people_warrants SET report_id=?,status='served',resolved_at=NOW()
+                WHERE id=? AND status='open' AND report_id IS NULL AND expires_at>NOW()]], values = { report, row.id } },
+            -- The primary key is NOT NULL. A lost claim must roll back the whole draft.
+            { query = [[INSERT INTO blue_mdt_reports (id,title,kind,occurred_at,author,author_name)
+                VALUES ((SELECT report_id FROM blue_mdt_people_warrants WHERE id=? AND report_id=?),?,'arrest',FROM_UNIXTIME(?),?,?)]],
+                values = { row.id, report, title, occurred, a.citizenid, a.name or '' } },
+            { query = [[INSERT INTO blue_mdt_reports_people (report_id,citizenid,role,sort)
+                VALUES (?,?,'officer',0),(?,?,'suspect',1)]], values = { report, a.citizenid, report, row.citizenid } },
+        }
+        for _, c in ipairs(copies) do
+            local original = originals[c.id]
+            if not original or original.fine ~= c.fine or original.jail_months ~= c.jail_months
+                or original.points ~= c.points or original.class ~= c.class then return nil, 'charge_unavailable' end
+            statements[#statements+1] = {
+                query = [[INSERT INTO blue_mdt_reports_charges (report_id,citizenid,charge_id,code,title,class,fine,jail_months,points,count,added_by)
+                    VALUES (?,?,?,?,?,?,?,?,?,?,?)]],
+                values = { report, row.citizenid, c.id, c.code, c.title, c.class, c.fine, c.jail_months, c.points, c.count, a.citizenid },
+            }
+        end
+        local ok, why = mdt.records.create(a, 'report', report, statements, {
+            department = department, category = 'arrest', check = function(live)
+                local w = read(row.id)
+                if not w or w.status ~= 'open' or w.report_id or w.source_report or tonumber(w.expired) == 1
+                    or w.citizenid ~= row.citizenid or w.charges ~= row.charges then return false, 'bad_transition' end
+                if not canReadArrest(live, w) or not mayMove(live, w, 'served') or reportDepartment(live) ~= department then
+                    return false, 'no_permission'
+                end
+                return true
+            end,
+        })
+        if not ok then return nil, why end
+        mdt.revisions.save(a, 'report', report, { title = title, kind = 'arrest', occurred = occurred, location = '', status = 'draft' },
+            { summary = 'Created on warrant', force = true })
+        changed(a, 'warrant', row.id, { citizenid = row.citizenid, title = row.title, status = 'served', charges = issued }, STEPS.served.summary)
+        return true
+    end
+
+    mdt.callback('people.arrestWarrant', { perm = 'warrants.view' }, function(a, data)
+        local id = v.id(data.id)
+        if not id then return nil, 'bad_request' end
+        return serial('people:warrant:' .. id, function()
+            local row = read(id)
+            if not row or row.id ~= id or not mdt.can(a, 'warrants.view', ref(id)) or not canReadArrest(a, row) then
+                return nil, 'no_permission'
+            end
+            -- A lost reply, reconnect or second officer only reopens the saved report.
+            if row.status == 'served' and row.report_id then return { id = row.report_id } end
+            if row.status ~= 'open' or tonumber(row.expired) == 1 then return nil, 'bad_transition' end
+            if not mayMove(a, row, 'served') then return nil, 'no_permission' end
+            if row.source_report and row.source_report ~= row.report_id then return nil, 'stale' end
+            local common = require 'modules.records.common'
+            local report = row.report_id or common.newId()
+            if not report then return nil, 'id_unavailable' end
+            local ok, err = mdt.records.lockMany({ { 'warrant', id }, { 'person', row.citizenid }, { 'report', report } }, function()
+                if not row.report_id then return newArrest(a, row, report) end
+                return step(a, row, 'served', {
+                    query = "UPDATE blue_mdt_people_warrants SET status='served',resolved_at=NOW() WHERE id=? AND status='open'",
+                    values = { id },
+                }, function(actor, w)
+                    if w.scope or w.report_id ~= report or w.citizenid ~= row.citizenid then return false, 'stale' end
+                    if not mayMove(actor, w, 'served') then return false, 'no_permission' end
+                    return booking.matchesWarrant(actor, w)
+                end, STEPS.served.summary)
+            end)
+            if not ok then return nil, err end
+            common.changed('report', report, 'reports.view')
+            announce.emit('warrant.resolved', ref(id), { citizenid = row.citizenid, status = 'served' })
+            if not mdt.can(a, 'reports.view', { type = 'report', id = report }) then return nil, 'no_permission' end
+            return { id = report }
+        end)
+    end)
+
     mdt.callback('people.resolveWarrant', { custom = true, reason = 'Each step has its own right, checked on this warrant and again under its lock.' }, function(a, data)
         local id, to = v.id(data.id), v.enum(data.status, STEPS)
         local reason = to == 'requested' and v.text(data.reason, 2000) or nil
@@ -170,8 +274,10 @@ return function(mdt, helpers)
     ---What the viewer may do with this warrant now, for the buttons on its page.
     return function(a, row)
         local open = row.status == 'open'
+        local serve = open and mayMove(a, row, 'served')
         return {
-            decide = (mayDecide(a, row)), serve = open and mayMove(a, row, 'served'), close = open and mayMove(a, row, 'closed'),
+            decide = (mayDecide(a, row)), serve = serve, close = open and mayMove(a, row, 'closed'),
+            arrest = serve and canReadArrest(a, row) and (row.report_id ~= nil or reportDepartment(a) ~= nil),
             expire = open and mayMove(a, row, 'expired'), ask = STEPS.requested.from[row.status] and mayMove(a, row) or false,
             withdraw = STEPS.withdrawn.from[row.status] and mayMove(a, row) or false,
         }

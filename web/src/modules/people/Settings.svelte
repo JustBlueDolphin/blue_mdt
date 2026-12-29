@@ -1,6 +1,6 @@
 <script>
     import { Button } from '$kit'
-    import { call, errorText, onPush, statusText } from './api.js'
+    import { call, cityDeposit, errorText, fineDestination, onPush, statusText } from './api.js'
     import { money } from '$lib/format.js'
     import { can, session } from '$lib/session.svelte.js'
     import { canProcess } from './negotiations.js'
@@ -9,10 +9,16 @@
     import Card from '$lib/components/Card.svelte'
     import Modal from '$lib/components/Modal.svelte'
     import Pagination from '$lib/components/Pagination.svelte'
+    import Select from '$lib/components/Select.svelte'
     import TextField from '$lib/components/TextField.svelte'
 
     const PER_PAGE = 20
-    const UNSURE = 'A deposit can reach the account even when the transaction log is missing. Check the account balance with the business. If the outcome is still uncertain, mark it deposited to avoid a second payment. Retry only with evidence that the first attempt failed before crediting the account.'
+    const UNSURE = 'A missing transaction log does not prove a payment failed. Retry only after confirming the credit never reached the destination. Leave uncertain payments for review.'
+    const routes = [
+        { value: 'remove', label: 'Remove money from circulation' },
+        { value: 'city', label: 'City court collections' },
+        { value: 'business', label: 'Business account' },
+    ]
 
     let deposits = $state([])
     let page = $state(1)
@@ -20,12 +26,15 @@
     let selected = $state(null)
     let reason = $state('')
     let balance = $state(null)
+    let reference = $state(null)
     let verified = $state(false)
-    let destination = $state('')
+    let route = $state('remove')
+    let business = $state('')
+    const destination = $derived(route === 'city' ? '@city' : route === 'business' ? business.trim() : '')
     let loading = $state(true)
     let busy = $state(false)
     let error = $state(null)
-    let saved = $state(false)
+    let saved = $state(null)
 
     async function loadDeposits() {
         const result = await call('people.unsettledDeposits', { page, perPage: PER_PAGE })
@@ -37,7 +46,10 @@
         loading = true
         try {
             await loadDeposits()
-            destination = (await call('people.settings')).destination
+            const setting = (await call('people.settings')).destination
+            route = setting === '@city' ? 'city' : setting ? 'business' : 'remove'
+            business = route === 'business' ? setting : ''
+            saved = null
             error = null
         } catch (e) {
             error = errorText(e)
@@ -53,13 +65,18 @@
 
     async function select(row) {
         selected = row
+        error = null
         reason = ''
         balance = null
+        reference = null
         verified = false
         try {
-            balance = (await call('people.depositBalance', { id: row.id })).balance
+            const evidence = await call('people.depositBalance', { id: row.id })
+            if (selected !== row) return
+            balance = evidence.balance ?? null
+            reference = evidence.reference ?? null
         } catch (e) {
-            error = errorText(e)
+            if (selected === row) error = errorText(e)
         }
     }
 
@@ -70,10 +87,11 @@
     }
 
     async function resolve(action) {
-        if (!(await confirm(ASK[action]))) return
+        const row = selected
+        if (busy || !row || !(await confirm(ASK[action])) || selected !== row) return
         busy = true
         try {
-            await call('people.resolveDeposit', { id: selected.id, action, reason, balance, verified })
+            await call('people.resolveDeposit', { id: row.id, action, reason, balance, reference, verified })
             selected = null
             await loadDeposits()
             error = null
@@ -95,10 +113,11 @@
 
     async function save() {
         busy = true
-        saved = false
+        saved = null
+        const target = destination
         try {
-            await call('people.saveSettings', { destination })
-            saved = true
+            await call('people.saveSettings', { destination: target })
+            saved = target
             error = null
         } catch (e) {
             error = errorText(e)
@@ -107,14 +126,14 @@
         }
     }
 
-    // What every way out of an unsettled deposit asks for first.
-    const checked = $derived(!busy && reason.trim() && verified && balance !== null && selected?.fine_status === 'paid_bank')
+    const checked = $derived(!busy && reason.trim() && verified && selected?.fine_status === 'paid_bank'
+        && (cityDeposit(selected) ? !!reference : balance !== null))
 </script>
 
 <div class="page">
     <header class="card head"><h1 class="flex-1">People settings</h1></header>
 
-    {#if error}
+    {#if error && !selected}
         <p class="text-sm text-danger" role="alert">{error}</p>
         <div><Button onclick={load}>Try again</Button></div>
     {/if}
@@ -125,10 +144,13 @@
         <div class="cols">
             <div>
                 <Card title="Where fines go">
-                    {#snippet actions()}<Button size="sm" disabled={busy} onclick={save}>{busy ? 'Saving…' : 'Save'}</Button>{/snippet}
-                    <TextField label="Business job name" bind:value={destination} maxlength={64} placeholder="Nobody (the money is removed)" />
-                    <p class="text-[13px] text-dim">Police and DOJ share this account. Leave it empty and the money leaves the city. It counts for new sentences.</p>
-                    {#if saved}<p role="status" class="text-sm text-success">Saved.</p>{/if}
+                    {#snippet actions()}<Button size="sm" disabled={busy || (route === 'business' && !/^[a-zA-Z0-9_]+$/.test(destination))} onclick={save}>{busy ? 'Saving…' : 'Save'}</Button>{/snippet}
+                    <Select label="Destination" bind:value={route} options={routes} disabled={busy} />
+                    {#if route === 'business'}
+                        <TextField label="Business job name" bind:value={business} maxlength={64} disabled={busy} />
+                    {/if}
+                    <p class="text-[13px] text-dim">Police and DOJ share this setting. It applies to new sentences only.</p>
+                    {#if saved === destination}<p role="status" class="text-sm text-success">Saved.</p>{/if}
                 </Card>
             </div>
 
@@ -142,7 +164,7 @@
                     {#each deposits as row (row.id)}
                         <div class="row">
                             <div class="min-w-0 flex-1">
-                                <p class="text-sm font-semibold">{money(row.fine)} to {row.destination}</p>
+                                <p class="text-sm font-semibold">{money(row.fine)} to {fineDestination(row)}</p>
                                 <p class="sub"><span>Sentence {row.id}</span><span>Payment: {statusText(row.fine_status)}</span><span>Deposit: {row.destination_status === 'pending' ? 'awaiting' : statusText(row.destination_status)}</span></p>
                             </div>
                             <Button size="sm" variant="subtle" disabled={busy} onclick={() => select(row)}>Review deposit</Button>
@@ -156,14 +178,21 @@
 </div>
 
 {#if selected}
-    <Modal title={`Deposit to ${selected.destination}`} draftKey={selected.id} width={640} onclose={() => (selected = null)}>
+    <Modal title={`Deposit to ${fineDestination(selected)}`} draftKey={selected.id} width={640} onclose={() => !busy && (selected = null)}>
+        {#if error}<p class="text-sm text-danger" role="alert">{error}</p>{/if}
         <dl class="values">
             <div><dt>Fine</dt><dd>{money(selected.fine)}</dd></div>
-            <div><dt>Balance of the account now</dt><dd>{balance === null ? 'Unavailable' : money(balance)}</dd></div>
+            {#if cityDeposit(selected)}
+                <div><dt>City ledger reference</dt><dd>{reference ?? 'Unavailable'}</dd></div>
+            {:else}
+                <div><dt>Balance of the account now</dt><dd>{balance === null ? 'Unavailable' : money(balance)}</dd></div>
+            {/if}
         </dl>
         <p class="text-sm text-muted">{UNSURE}</p>
         <TextField label="Account check evidence and reason" bind:value={reason} maxlength={500} />
-        <label class="flex items-center gap-2 text-sm"><input type="checkbox" bind:checked={verified} />I checked the account balance with the business and the evidence supports this action.</label>
+        <label class="flex items-center gap-2 text-sm"><input type="checkbox" bind:checked={verified} />
+            {cityDeposit(selected) ? 'I checked this reference in the city ledger and verified the outcome.' : 'I checked the account balance with the business and verified the outcome.'}
+        </label>
         {#snippet footer()}
             <Button variant="danger" disabled={busy || !reason.trim()} onclick={() => resolve('cancelled')}>Cancel deposit</Button>
             <Button variant="subtle" disabled={!checked || (selected.destination_status !== 'retry_claimed' && selected.deposit_retry > 0)} onclick={() => resolve('retry')}>Retry deposit once</Button>

@@ -1,8 +1,8 @@
 <script>
     // One warrant or one sentence.
     import { Button } from '$kit'
-    import { call, errorText, onPush, orderErrors, statusText, WARRANT_STATUS } from './api.js'
-    import { arrestDraft, arrestOnWarrant } from './arrest.js'
+    import { call, errorText, fineDestination, onPush, orderErrors, statusText, WARRANT_STATUS } from './api.js'
+    import { arrestOnWarrant } from './arrest.js'
     import { close, open, setTitle } from '$lib/router.svelte.js'
     import { can, session } from '$lib/session.svelte.js'
     import { confirm, toastError, toast } from '$lib/ui.svelte.js'
@@ -25,6 +25,7 @@
     let error = $state(null)
     let busy = $state(false)
     let jailReason = $state('')
+    let jailVerified = $state(false)
     let reviewReason = $state('')
     let writing = $state(null)
     let words = $state('')
@@ -40,6 +41,10 @@
                 writing = null
                 words = ''
                 if (!busy) toast('The sentence changed. Review it before issuing an order.')
+            }
+            if (record?.id !== next.id || record?.jail_status !== next.jail_status) {
+                jailReason = ''
+                jailVerified = false
             }
             record = next
             error = null
@@ -79,11 +84,18 @@
         }
     }
 
-    async function resetJail() {
-        if (!(await confirm({ title: 'Resolve interrupted jail application?', body: 'Mark time as possibly set. This prevents this sentence from being applied again. Check xt-prison records; this does not release or jail the citizen.', confirm: 'Mark time set' }))) return
+    async function resetJail(choice) {
+        const id = record.id, expectedStatus = record.jail_status
+        const verified = jailVerified, reason = jailReason.trim()
+        const retry = choice === 'allow_retry'
+        if (!(await confirm(retry
+            ? { title: 'Allow another jail application?', body: 'Only continue if the prison confirmed that this term was never added. An officer must still use Apply jail in person.', confirm: 'Allow retry' }
+            : { title: 'Mark jail time set?', body: 'This prevents applying this sentence again. It does not change the prison term or move the citizen.', confirm: 'Mark time set' }))) return
+        if (record?.id !== id || record.jail_status !== expectedStatus) return toast('Custody status changed. Review the receipt again.', 'error')
         await run(async () => {
-            await call('people.resetJail', { id: record.id, reason: jailReason })
+            await call('people.resetJail', { id, reason, expectedStatus, choice, verified })
             jailReason = ''
+            jailVerified = false
         })
     }
 
@@ -99,6 +111,7 @@
         person_offline: 'Citizen is offline. The fine remains outstanding.',
         insufficient_funds: 'Insufficient bank funds. The fine remains outstanding.',
         jail_limit: 'The remaining term could not be verified or the total exceeds the prison limit.',
+        jail_review: 'Check the prison record and resolve the failed application on this receipt.',
         too_far: 'Move closer to the citizen (within 15 m) to apply jail time.',
     }
     const act = (name) => run(async () => {
@@ -141,21 +154,10 @@
         toast(refuse ? 'Refused. The officer was told.' : 'Sent to a judge again', 'success')
     }
 
-    const draft = $derived(kind === 'warrant' && record?.citizenid ? arrestDraft(record.id) : null)
     const arrest = () => run(async () => {
-        const generation = session.generation
         const warrant = record.id
-        try {
-            await arrestOnWarrant(record)
-        } catch (e) {
-            if (generation !== session.generation) return
-            if (!arrestDraft(warrant)) throw e
-            toast(`Draft saved. Check its charges and the warrant before marking it served. ${errorText(e)}`, 'error')
-        } finally {
-            const id = generation === session.generation && arrestDraft(warrant)
-            if (id && can('reports.view')) open('report', { id })
-            else if (id) toast('Arrest draft saved. You need report access to open it.')
-        }
+        const id = await arrestOnWarrant(record)
+        if (id && warrant === params.id && can('reports.view')) open('report', { id })
     })
 
     // Issued at once, or asked for and then decided on. An unsigned one has no end yet.
@@ -174,7 +176,7 @@
         ['Jail status', statusText(record.jail_status)],
         ['Reduction', `${record.reduction}%`],
         ['Licence points', record.points],
-        ['Fine goes to', record.destination || 'Nobody (no account)'],
+        ['Fine goes to', fineDestination(record)],
         ['Deposit', !record.destination_status || record.destination_status === 'none' ? 'No deposit' :
             record.destination_status === 'pending' ? 'Awaiting deposit' : statusText(record.destination_status)],
     ])
@@ -200,13 +202,13 @@
             <div class="flex flex-wrap gap-2">
                 {#if kind === 'warrant'}
                     {@const past = record.display_status === 'expired'}
-                    {@const arrests = !draft && record.can.serve && !past && !record.scope && record.citizenid && can('reports.create') && can('reports.edit')}
+                    {@const arrests = record.can.arrest && !past && !record.scope && record.citizenid && can('reports.view')}
                     {#if record.can.close}<Button variant="subtle" disabled={busy} onclick={() => resolve('closed')}>Close warrant</Button>{/if}
                     {#if record.can.withdraw}<Button variant="subtle" disabled={busy} onclick={() => resolve('withdrawn')}>Withdraw</Button>{/if}
                     {#if record.can.ask}<Button disabled={busy} onclick={() => write('ask')}>Ask again</Button>{/if}
                     {#if past && record.can.expire}<Button disabled={busy} onclick={() => resolve('expired')}>Confirm expiry</Button>{/if}
                     {#if record.can.serve && !past}<Button variant={arrests ? 'subtle' : undefined} disabled={busy} onclick={() => resolve('served')}>Mark served</Button>{/if}
-                    {#if draft && can('reports.view')}<Button disabled={busy} onclick={() => open('report', { id: draft })}>Open arrest report</Button>
+                    {#if record.arrestReport && record.citizenid && can('reports.view')}<Button disabled={busy} onclick={() => open('report', { id: record.arrestReport })}>Open arrest report</Button>
                     {:else if arrests}<Button disabled={busy} onclick={arrest}>Arrest on this warrant</Button>{/if}
                     {#if record.can.decide}
                         <Button variant="danger" disabled={busy} onclick={() => write('refuse')}>Refuse</Button>
@@ -246,10 +248,18 @@
                     </dl>
                 </Card>
 
-                {#if record.canJail && record.jail_status === 'applying'}
-                    <Card title="Resolve interrupted jail">
-                        <TextField label="Jail reset reason" bind:value={jailReason} maxlength={500} />
-                        <Button disabled={busy || !jailReason.trim()} onclick={resetJail}>Mark jail time set</Button>
+                {#if record.canJail && ['applying', 'failed'].includes(record.jail_status)}
+                    {@const failed = record.jail_status === 'failed'}
+                    <Card title={failed ? 'Review failed jail application' : 'Resolve interrupted jail'}>
+                        <div class="flex flex-col gap-2" data-no-draft>
+                            <p class="text-[13px] text-muted">Check the prison record before acting. If the outcome is uncertain, leave this receipt open for review.</p>
+                            <TextField label="Prison record evidence and reason" bind:value={jailReason} maxlength={500} />
+                            {#if failed}
+                                <label class="flex items-center gap-2 text-sm"><input type="checkbox" bind:checked={jailVerified} />I verified whether this term was added.</label>
+                                <Button variant="subtle" disabled={busy || !jailReason.trim() || !jailVerified} onclick={() => resetJail('allow_retry')}>Allow retry</Button>
+                            {/if}
+                            <Button disabled={busy || !jailReason.trim() || (failed && !jailVerified)} onclick={() => resetJail('mark_time_set')}>Mark jail time set</Button>
+                        </div>
                     </Card>
                 {/if}
                 {#if record.canEdit && ['charging', 'pending_review'].includes(record.fine_status)}

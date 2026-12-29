@@ -11,7 +11,7 @@
     import Booking from './Booking.svelte'
     import { CHARGE_CLASS, recordError } from './common.js'
 
-    let { id, suspects, charges, bookings, canEdit = false, penalCode = true, onsaved, saving = $bindable(false) } = $props()
+    let { id, listVersion, suspects, charges, bookings, canEdit = false, penalCode = true, onsaved, saving = $bindable(false) } = $props()
 
     const storageKey = () => 'mdt:charges:' + session.me?.citizenid
     function savedIds() {
@@ -60,7 +60,8 @@
     async function save(list) {
         saving = true
         try {
-            await call('records.reports.charges', { id, charges: list })
+            await call('records.reports.charges', { id, listVersion, charges: list })
+            return true
         } catch (err) {
             toast(recordError(err) ?? errorText(err), 'error')
         } finally {
@@ -73,8 +74,8 @@
     const kept = (skip = null, change = null) =>
         charges.filter((c) => c.id !== skip).map((c) => ({ id: c.id, count: c.id === change?.id ? change.count : c.count }))
 
-    function add(cid, charge) {
-        save([...kept(), { citizenid: cid, chargeId: charge.id, count: 1 }])
+    async function add(cid, charge) {
+        if (saving || !await save([...kept(), { citizenid: cid, chargeId: charge.id, count: 1 }])) return
         adding = null
         query = ''
         results = []

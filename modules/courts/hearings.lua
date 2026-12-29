@@ -21,7 +21,6 @@ return function(shared)
     local grantStatements = shared.grantStatements
     local withParties = shared.withParties
     local utc = shared.utc
-    local notifyAll = shared.notifyAll
     local hearingChanged = shared.hearingChanged
 
     -- Hearings.
@@ -113,6 +112,33 @@ return function(shared)
         return ('%s %s%s'):format(prefix, utc(h.startsAt), (h.courtroom and h.courtroom ~= '') and (', ' .. h.courtroom) or '')
     end
 
+    -- One row per character, even with several roles. A former party only
+    -- learns that their original appointment is off, never where it moved.
+    local function queueNotices(statements, id, h, current, previous, moved)
+        local recipients, old, active = {}, partyIds(previous or {}), partyIds(h.parties)
+        local scheduled = h.status == 'scheduled'
+        local wasScheduled = current and current.status == 'scheduled'
+        local cancelled = current and h.status == 'cancelled' and current.status ~= 'cancelled'
+        if scheduled then
+            for _, cid in ipairs(active) do
+                local added = not wasScheduled or not contains(old, cid)
+                if added or moved then
+                    local prefix = added and 'Court hearing scheduled:' or 'Court hearing moved to'
+                    recipients[cid] = { kind = 'hearing', title = hearingNotice(prefix, h), link = { page = 'hearing', params = { id = id } } }
+                end
+            end
+        end
+        for _, cid in ipairs(old) do
+            local removed = not contains(active, cid)
+            if cancelled or (wasScheduled and removed) then
+                local prefix = cancelled and 'Court hearing cancelled:' or 'Your court appearance cancelled:'
+                recipients[cid] = { kind = 'hearing', title = hearingNotice(prefix, current),
+                    link = not removed and { page = 'hearing', params = { id = id } } or nil }
+            end
+        end
+        return mdt.notify.enqueue(statements, recipients)
+    end
+
     mdt.callback('courts.hearings', { read = true, perm = 'hearings.view' }, function(a, data)
         local from, to = validate.int(data.from, 0), validate.int(data.to, 0)
         local ranged = from and to and to > from and to - from <= 42 * 86400
@@ -177,7 +203,7 @@ return function(shared)
         local people = readers(h.parties)
         local wantsAcl = #people > 0
         local withAcl = wantsAcl and mayAcl(a, 'hearings.access')
-        local ok, id
+        local ok, id, deliver
         for _ = 1, 3 do
             id = newId('HRG')
             local statements = {
@@ -186,14 +212,15 @@ return function(shared)
             }
             for _, s in ipairs(partyStatements('hearing', id, h.parties)) do statements[#statements + 1] = s end
             if withAcl then for _, s in ipairs(grantStatements('hearing', id, people)) do statements[#statements + 1] = s end end
+            deliver = queueNotices(statements, id, h)
             ok, err = mdt.records.create(a, 'hearing', id, statements, { visibility = visibility, acl = withAcl and { people = people } or nil })
             if err ~= 'already_exists' then break end
         end
         if not ok then return nil, err end
 
+        deliver()
         mdt.revisions.save(a, 'hearing', id, hearingSnapshot(h), { summary = 'Scheduled' })
         mdt.audit.log(a, { action = 'hearings.create', record = { type = 'hearing', id = id }, details = { startsAt = h.startsAt, visibility = visibility } })
-        notifyAll(partyIds(h.parties), { kind = 'reminder', title = hearingNotice('Court hearing scheduled:', h), link = { page = 'hearing', params = { id = id } } })
         local defendants = {}
         for _, p in ipairs(h.parties) do if p.role == 'defendant' then defendants[#defendants + 1] = p.citizenid end end
         announce.emit('hearing.scheduled', { type = 'hearing', id = id }, { startsAt = h.startsAt, courtroom = h.courtroom, status = h.status, defendants = defendants })
@@ -227,17 +254,19 @@ return function(shared)
             local statements = {
                 { query = [[UPDATE blue_mdt_courts_hearings SET kind = ?, title = ?, case_no = ?, doc_id = ?, starts_at = FROM_UNIXTIME(?), duration = ?, courtroom = ?,
                 judge = ?, judge_name = ?, status = ?, reminded_at = IF(?, NULL, reminded_at) WHERE id = ?]],
-                    values = { h.kind, h.title, h.caseNo, h.docId, h.startsAt, h.duration, h.courtroom, h.judge, h.judgeName, h.status, changes.startsAt ~= nil or restored, id } },
+                    values = { h.kind, h.title, h.caseNo, h.docId, h.startsAt, h.duration, h.courtroom, h.judge, h.judgeName, h.status, moved or restored, id } },
             }
             local partiesChanged = changes.parties or changes.judge
             if partiesChanged then
                 for _, s in ipairs(partyStatements('hearing', id, h.parties)) do statements[#statements + 1] = s end
             end
+            local deliver = queueNotices(statements, id, h, current, previousParties, moved)
             local function write() return mdt.records.update(a, 'hearing', id, statements) end
             local done, skipped
             if partiesChanged then done, skipped = withParties(a, 'hearing', id, 'hearings.access', previousParties, h.parties, statements, write)
             else done, skipped = write() end
             if not done then return nil, skipped end
+            deliver()
             result = { h = h, after = after, changes = changes, moved = moved, aclSkipped = skipped == true }
             return true
         end)
@@ -247,13 +276,6 @@ return function(shared)
         local h, changes = result.h, result.changes
         mdt.revisions.save(a, 'hearing', id, result.after, { summary = changes.status and ('Status: %s'):format(h.status) or result.moved and 'Rescheduled' or 'Edited' })
         mdt.audit.log(a, { action = 'hearings.edit', record = target, details = changes })
-        local notice
-        if changes.status and h.status == 'cancelled' then notice = 'Court hearing cancelled:'
-        elseif changes.status and h.status == 'scheduled' then notice = 'Court hearing scheduled:'
-        elseif result.moved and h.status == 'scheduled' then notice = 'Court hearing moved to' end
-        if notice then
-            notifyAll(partyIds(h.parties), { kind = 'reminder', title = hearingNotice(notice, h), link = { page = 'hearing', params = { id = id } } })
-        end
         hearingChanged(id)
         return { id = id, aclSkipped = result.aclSkipped }
     end)

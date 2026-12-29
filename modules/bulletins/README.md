@@ -96,7 +96,7 @@ Publication, withdrawal, first read and first acknowledgement create audit entri
 | `bulletins.sops.version {id, version}` | The frozen HTML of one released version |
 | `bulletins.sops.create {title, code, category, requireAck, department}` | Start an SOP |
 | `bulletins.sops.update {id, title, code, category, requireAck}` | Edit an SOP's details |
-| `bulletins.sops.release {id, note}` | Freezes the draft as version n+1, under the SOP's document lock (`mdt.docs.lock`), which first saves what open draft rooms already accepted. Fails with `empty_sop` if the draft is empty, and with `version_changed` if another release landed first. |
+| `bulletins.sops.release {id, expectedVersion, note}` | Release from the Draft tab after a confirmed save. Under the document lock the server compares the version shown at confirmation (zero for the first release) with the latest release. Returns `version_changed` if someone else released it first and `empty_sop` for an empty draft. |
 | `bulletins.sops.acknowledge {id, version}` | A custom callback: records the caller's own acknowledgement after checking `sops.view` on the SOP. Fails with `version_changed` if the version isn't current. |
 | `bulletins.sops.acks {id, perPage, pendingPage, ackedPage}` | `{version, members, pending, acknowledged}`, both lists server-paged. Pending is every current member without an acknowledgement of the current version, checked against all acknowledgements. Acknowledged lists everyone who acknowledged, with `member = false` for people who have since left. |
 | `bulletins.sops.delete {id}` | Delete an SOP |

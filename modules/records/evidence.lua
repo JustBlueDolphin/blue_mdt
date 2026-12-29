@@ -23,8 +23,11 @@ local function target(id) return { type = 'evidence', id = id } end
 ---@param id string
 ---@return table?
 local function load(id)
+    -- Read the holder and the step that put it there in one snapshot, even if a
+    -- transfer commits while the rest of the detail page is loading.
     return MySQL.single.await([[SELECT id, number, title, kind, serial, location, status, holder_type AS holderType, holder_id AS holderId,
         holder_name AS holderName, author, author_name AS authorName, UNIX_TIMESTAMP(collected_at) AS collected,
+        (SELECT MAX(c.id) FROM blue_mdt_evidence_custody c WHERE c.evidence_id = blue_mdt_evidence.id) AS custodyStep,
         UNIX_TIMESTAMP(created_at) AS created, UNIX_TIMESTAMP(updated_at) AS updated FROM blue_mdt_evidence WHERE id = ?]], { id })
 end
 
@@ -104,13 +107,13 @@ end
 
 ---One page of the chain, newest first in SQL and returned oldest first, with whether older steps exist.
 ---@param id string
----@param before integer? only steps with a lower id (the cursor)
+---@param before integer only steps with a lower id (the cursor)
 ---@return table[] rows
 ---@return boolean more
 local function custodyPage(id, before)
     local rows = MySQL.query.await([[SELECT id, action, from_type AS fromType, from_id AS fromId, from_name AS fromName, to_type AS toType, to_id AS toId,
         to_name AS toName, by_cid AS byCid, by_name AS byName, reason, UNIX_TIMESTAMP(at) AS at
-        FROM blue_mdt_evidence_custody WHERE evidence_id = ? AND id < ? ORDER BY id DESC LIMIT ?]], { id, before or 2147483647, CUSTODY_PAGE + 1 }) or {}
+        FROM blue_mdt_evidence_custody WHERE evidence_id = ? AND id < ? ORDER BY id DESC LIMIT ?]], { id, before, CUSTODY_PAGE + 1 }) or {}
     local more = #rows > CUSTODY_PAGE
     local out = {}
     for i = math.min(#rows, CUSTODY_PAGE), 1, -1 do out[#out + 1] = rows[i] end
@@ -165,8 +168,9 @@ mdt.callback('records.evidence.get', { read = true, perm = 'evidence.view' }, fu
     local row = load(id)
     if not row then return nil, 'not_found' end
     row.photos = photosOf(id)
-    row.custody, row.custodyMore = custodyPage(id)
-    row.custodyTotal = tonumber(MySQL.scalar.await('SELECT COUNT(*) FROM blue_mdt_evidence_custody WHERE evidence_id = ?', { id })) or #row.custody
+    row.custodyStep = tonumber(row.custodyStep) or 0
+    row.custody, row.custodyMore = custodyPage(id, row.custodyStep + 1)
+    row.custodyTotal = tonumber(MySQL.scalar.await('SELECT COUNT(*) FROM blue_mdt_evidence_custody WHERE evidence_id = ? AND id <= ?', { id, row.custodyStep })) or #row.custody
     row.reports = common.visible(a, 'reports.view', 'report', MySQL.query.await([[SELECT x.id, x.number, x.title, x.status
         FROM blue_mdt_evidence_links l JOIN blue_mdt_reports x ON x.id = l.record_id WHERE l.evidence_id = ? AND l.record_type = 'report' ORDER BY x.number DESC]], { id }) or {})
     row.cases = common.visible(a, 'cases.view', 'case', MySQL.query.await([[SELECT x.id, x.number, x.title, x.status
@@ -179,7 +183,7 @@ mdt.callback('records.evidence.get', { read = true, perm = 'evidence.view' }, fu
     row.visibility, row.tags, row.department = env.visibility, env.tags, common.department(env.department)
     row.can = {
         edit = (mdt.can(a, 'evidence.edit', env, silent)),
-        transfer = row.status == 'held' and (mdt.can(a, 'evidence.transfer', env, silent)),
+        transfer = row.status == 'held' and row.custodyStep > 0 and (mdt.can(a, 'evidence.transfer', env, silent)),
         delete = (mdt.can(a, 'evidence.delete', env, silent)),
         tags = common.canTag(a, 'evidence', env),
     }
@@ -325,10 +329,14 @@ end)
 mdt.callback('records.evidence.transfer', { perm = 'evidence.transfer' }, function(a, data)
     local status = ACTIONS[data.action]
     local reason = validate.text(data.reason, 255)
-    if not status then return nil, 'bad_request' end
+    local expectedStep = validate.int(data.expectedStep, 1, 9007199254740991)
+    if not status or not expectedStep then return nil, 'bad_request' end
     if not reason or utf8.len(reason) < 3 then return nil, 'reason_required' end
 
     return write(a, data, 'evidence.transfer', function(row)
+        -- write() acquired the evidence lock before load(). Even a round trip
+        -- back to the same holder requires review of the new custody step.
+        if tonumber(row.custodyStep) ~= expectedStep then return nil, 'stale' end
         if row.status ~= 'held' then return nil, 'evidence_closed' end
 
         local to, err

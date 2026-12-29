@@ -119,16 +119,20 @@ local function presence(room)
     return out
 end
 
-function docs.canRead(a, def, id, options)
+-- A list can supply a batched envelope. access.can verifies its provenance and
+-- freshness, including after a title query invalidates a previously read record.
+function docs.canRead(a, def, id, options, env)
     local parent = records.type(def.record)
     if not parent then return false, 'not_found' end
-    local env, err = records.envelope(def.record, id)
+    local err
+    if not env or env.type ~= def.record or env.id ~= tostring(id) then
+        env, err = records.envelope(def.record, id)
+    end
     if not env then return false, err or 'not_found' end
     local ok, reason = access.can(a, parent.permission .. '.view', env, options)
     if not ok then return false, reason end
     if def.view == parent.permission .. '.view' then return true end
     return access.can(a, def.view, env, options)
-
 end
 
 local function authorised(room, src)

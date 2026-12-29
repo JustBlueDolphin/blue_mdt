@@ -62,6 +62,10 @@ function units.saveProfile(citizenid, fields, check)
 
         local src = actor.sourceOf(citizenid)
         if src then Player(src).state:set('mdtCallsign', p.callsign, true) end
+        -- Self-service is available even without units.view. Send only a refresh signal.
+        if src and fields.photo ~= nil and api.isOpen(src) == 'mdt' then
+            api.push(src, 'officer.photoChanged', {})
+        end
 
         units.changed(citizenid)
         return detached(p)
@@ -91,10 +95,18 @@ function units.rankName(a, deptId)
     return best and best.name or a.gradeLabel
 end
 
+-- An access grant or permission to use the tablet off shift is not a working job.
+-- Match the roster: only the primary department of the selected Qbox job is on duty.
+function units.onDuty(a, deptId)
+    local membership = a and a.memberships[deptId]
+    return membership ~= nil and a.primary == deptId and a.onduty == true and a.gradeKnown == true
+        and membership.active == true and membership.viaJob == true
+end
+
 ---@param a MdtActor
 ---@return string
 function units.statusOf(a)
-    if #a.departments == 0 then return 'offduty' end
+    if not units.onDuty(a, a.primary) then return 'offduty' end
 
     local s = status[a.citizenid]
     return s and s.status or 'available'
@@ -122,7 +134,20 @@ function units.view(a)
     }
 end
 
----Every unit on duty, optionally only those in one of `deptIds`.
+-- Warm only uncached profiles, including negative results. A save published during
+-- the SQL await wins over either a stale row or a miss.
+local function loadProfiles(ids)
+    local rows = MySQL.query.await('SELECT citizenid, callsign, photo FROM blue_mdt_profiles WHERE citizenid IN (?)', { ids })
+    if not rows then error('unit profile read failed') end
+    for _, row in ipairs(rows) do
+        if not profiles[row.citizenid] then profiles[row.citizenid] = detached(row) end
+    end
+    for _, cid in ipairs(ids) do
+        if not profiles[cid] then profiles[cid] = {} end
+    end
+end
+
+---Every unit on duty, optionally only those working in one of `deptIds`.
 ---@param deptIds integer[]?
 ---@return table[]
 function units.list(deptIds)
@@ -133,28 +158,32 @@ function units.list(deptIds)
         for i = 1, #deptIds do wanted[deptIds[i]] = true end
     end
 
-    local out = {}
+    local selected, missing, seen = {}, {}, {}
 
     -- Server ids only: GetQBPlayers would copy every Player object across the export boundary.
     for _, id in ipairs(GetPlayers()) do
-        local a = actor.get(tonumber(id))
+        local a = actor.get(tonumber(id), true)
 
-        if a and #a.departments > 0 then
-            local include = not wanted
-
-            if wanted then
-                for i = 1, #a.departments do
-                    if wanted[a.departments[i]] then
-                        include = true
-                        break
-                    end
-                end
+        if a and units.onDuty(a, a.primary) and (not wanted or wanted[a.primary]) then
+            selected[#selected + 1] = a
+            if not profiles[a.citizenid] and not seen[a.citizenid] then
+                missing[#missing + 1] = a.citizenid
+                seen[a.citizenid] = true
             end
-
-            if include then out[#out + 1] = units.view(a) end
         end
     end
 
+    local batch = {}
+    for i, cid in ipairs(missing) do
+        batch[#batch + 1] = cid
+        if #batch == 100 or i == #missing then
+            loadProfiles(batch)
+            batch = {}
+        end
+    end
+
+    local out = {}
+    for i, a in ipairs(selected) do out[i] = units.view(a) end
     table.sort(out, function(x, y) return (x.callsign or x.name) < (y.callsign or y.name) end)
 
     return out
@@ -164,7 +193,9 @@ end
 function units.visible(a)
     local access = require 'server.core.access'
     if not access.can(a, 'units.view', nil, { silent = true }) then return {} end
-    local rows = units.list(a.superadmin and nil or actor.granting(a, 'units.view'))
+    local scope
+    if not a.superadmin then scope = actor.granting(a, 'units.view') end
+    local rows = units.list(scope)
     return access.filter(a, 'officers.view', 'officer', rows, 'citizenid')
 end
 
@@ -182,7 +213,8 @@ end
 
 function units.setStatus(a, value)
     if not STATUSES[value] then return false end
-    if a.onduty and GetResourceState('blue_dispatch') == 'started' then
+    if not units.onDuty(a, a.primary) then return value == 'offduty' end
+    if GetResourceState('blue_dispatch') == 'started' then
         local dept = departments.get(a.primary)
         local ems = dept and dept.type == 'ems' and a.job ~= 'hospital'
         local mapped = value == 'offduty' and 'out' or (ems and value == 'busy' and 'transporting' or value)
@@ -202,7 +234,7 @@ local function refreshDispatch(src)
     for _, unit in ipairs(list) do
         if not src or src == unit.src then
             local a, value = actor.get(unit.src), incoming[unit.status]
-            if a and a.onduty and #a.departments > 0 and a.citizenid == unit.citizenid and value
+            if a and units.onDuty(a, a.primary) and a.citizenid == unit.citizenid and value
                 and (units.statusOf(a) ~= value or Player(unit.src).state.mdtStatus ~= value) then
                 publish(a, value)
             end
@@ -248,19 +280,22 @@ actor.onInvalidate(function(src)
     if not src then return units.changed() end
 
     SetTimeout(0, function()
-    local a = actor.get(src)
+        local a = actor.get(src)
 
-    if a then
-        local value = units.statusOf(a)
-        Player(src).state:set('mdtStatus', value, true)
+        if a then
+            local value = units.statusOf(a)
+            Player(src).state:set('mdtStatus', value, true)
 
-        if #a.departments > 0 and not status[a.citizenid] then status[a.citizenid] = { status = 'available', at = os.time() } end
-        if #a.departments == 0 then status[a.citizenid] = nil end
+            if units.onDuty(a, a.primary) then
+                status[a.citizenid] = status[a.citizenid] or { status = 'available', at = os.time() }
+            else
+                status[a.citizenid] = nil
+            end
 
-        Player(src).state:set('mdtCallsign', units.profile(a.citizenid).callsign, true)
-    end
+            Player(src).state:set('mdtCallsign', units.profile(a.citizenid).callsign, true)
+        end
 
-    units.changed(a and a.citizenid)
+        units.changed(a and a.citizenid)
     end)
 end)
 

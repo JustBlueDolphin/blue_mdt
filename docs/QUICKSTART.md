@@ -77,6 +77,14 @@ The tablet can rename existing police grades and change the amount Qbox pays eac
 
 ### Upgrade and check access
 
+For 0.4.1, back up the database and replace the complete resource while it is stopped. Keep your own configuration.
+The first start adds revision tracking to reports and bills and a registration link to reports. Update the tablet
+and Lua files together. An older tablet cannot send the required revisions.
+
+Check **Where fines go** before collecting new fines. A blank destination removes the payment. Choose **City court collections**
+explicitly if you use the city integration. Reconcile older failed impounds with the garage and check failed jail
+applications against prison records before retrying. Open the in-game court docket to review new hearing notices.
+
 The first startup converts older departments one at a time. Existing roles retain their IDs. The migration copies inherited rules onto each role and turns qualifying grade assignments into individual roles scoped to the matching jobs. Existing unrestricted assignments stay unrestricted. Old record restrictions retain their previous thresholds. **Converted departments receive no automatic base role.** Review a multi-job employee, a department administrator and an ordinary member before opening access. Select a base role for future employees if needed.
 
 **Use PD Command → Personnel → Employment** for promotions, dismissals and rehiring. With `qbx:setjob_replaces` enabled, `/setjob` can remove and re-add the same job. Removal expires its individual roles. When ending one of several jobs, choose that job under **Remove assignment from** to keep access for the others.

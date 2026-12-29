@@ -26,6 +26,7 @@
         try {
             const result = await call('people.applyJail', { id: existing.sentence.id })
             if (result.reason === 'too_far') toast('Stand within 15 metres of the person.', 'error')
+            else if (result.jail_status === 'failed') toast('Open the sentence receipt to review custody with the prison.', 'error')
             else if (result.jail_status === 'manual_required') toast('Check the person is online, the term and the prison service.', 'error')
             await onsaved()
         } catch (err) { toast(errorText(err), 'error') }

@@ -52,6 +52,7 @@ return function(shared)
             if bill.status ~= 'enacted' then base = chargeRows(bill.law_id, true) end
         end
         local tags = mdt.tags.of('bill', id)
+        local env = mdt.records.envelope('bill', id)
         local toJustice = bill.origin ~= nil or isCityHall(id)
 
         if not mdt.can(a, 'bills.view', target, { silent = true }) then return nil, 'restricted' end
@@ -62,14 +63,14 @@ return function(shared)
         local editable = may('bills.edit')
         local status = bill.status
         return {
-            id = bill.id, title = bill.title, kind = bill.kind, lawId = bill.law_id, lawTitle = lawTitle, status = status,
+            id = bill.id, revision = bill.draft_revision, title = bill.title, kind = bill.kind, lawId = bill.law_id, lawTitle = lawTitle, status = status,
             charges = validate.json(bill.charges, {}), baseCharges = base, voters = validate.json(bill.voters, {}),
             quorum = bill.quorum, majority = bill.majority, voteHours = bill.vote_hours,
             openedAt = bill.openedAt, deadline = bill.deadline, decidedAt = bill.decidedAt, result = validate.json(bill.result, nil),
             lawVersion = bill.law_version, author = bill.created_name, createdAt = bill.createdAt, updatedAt = bill.updatedAt,
             frozen = bill.vote_html ~= nil, frozenHtml = bill.vote_html, votes = votes, tally = t, myVote = mine,
             voterCount = #electorate, eligible = contains(electorate, a.citizenid), tags = tags,
-            review = settings.review or toJustice, toJustice = toJustice, returnReason = bill.return_reason,
+            department = env and env.department, review = settings.review or toJustice, toJustice = toJustice, returnReason = bill.return_reason,
             can = {
                 edit = status == 'draft' and editable,
                 -- The right records.setTags also asks for: tags decide who may read.
@@ -124,10 +125,13 @@ return function(shared)
     mdt.callback('legislation.saveBill', { perm = 'bills.edit', maxBytes = 96 * 1024 }, function(a, data)
         local id = validate.id(data.id)
         if not id then return nil, 'bad_request' end
-        if not mdt.can(a, 'bills.edit', { type = 'bill', id = id }) then return nil, 'no_permission' end
+        local target = { type = 'bill', id = id }
+        if not mdt.can(a, 'bills.edit', target) or not mdt.can(a, 'bills.view', target, SILENT) then return nil, 'no_permission' end
         local bill = loadBill(id)
         if not bill then return nil, 'not_found' end
         if bill.status ~= 'draft' then return nil, 'not_draft' end
+        local revision = validate.int(data.revision, 1)
+        if not revision or bill.draft_revision ~= revision then return nil, 'revision_conflict' end
 
         local before = snapshot(bill)
         local title = data.title == nil and bill.title or validate.text(data.title, 160)
@@ -135,6 +139,7 @@ return function(shared)
         if data.charges ~= nil and bill.kind ~= 'repeal' then charges, err = cleanCharges(data.charges) end
         if not title or not charges then return nil, err or 'bad_request' end
         local voters = data.voters == nil and before.voters or cleanVoters(data.voters)
+        if not voters then return nil, 'too_many_voters' end
         local quorum = data.quorum == nil and bill.quorum or validate.int(data.quorum, 0, 100)
         local majority = data.majority == nil and bill.majority or validate.int(data.majority, 50, 99)
         local hours = data.voteHours == nil and bill.vote_hours or validate.int(data.voteHours, 1, 720)
@@ -147,17 +152,25 @@ return function(shared)
 
         local after = { title = title, status = bill.status, charges = charges, voters = voters, quorum = quorum, majority = majority, voteHours = hours }
         local changes = mdt.audit.diff(before, after)
-        if not changes then return { id = id } end
+        local check = statusIs(id, 'draft', 'not_draft', revision)
+        if not changes then
+            local ok, reason = mdt.records.lock('bill', id, check)
+            if not ok then return nil, reason end
+            if not mdt.can(a, 'bills.view', target, SILENT) then return nil, 'restricted' end
+            return { id = id, revision = revision, draft = before }
+        end
 
         local ok, failure = mdt.records.update(a, 'bill', id, {
-            { query = "UPDATE blue_mdt_legislation_bills SET title = ?, charges = ?, voters = ?, quorum = ?, majority = ?, vote_hours = ? WHERE id = ? AND status = 'draft'",
-                values = { title, json.encode(charges), json.encode(voters), quorum, majority, hours, id } },
-        }, { check = statusIs(id, 'draft', 'not_draft') })
+            { query = [[UPDATE blue_mdt_legislation_bills SET title = ?, charges = ?, voters = ?, quorum = ?, majority = ?, vote_hours = ?,
+                draft_revision = draft_revision + 1 WHERE id = ? AND status = 'draft' AND draft_revision = ?]],
+                values = { title, json.encode(charges), json.encode(voters), quorum, majority, hours, id, revision } },
+        }, { check = check })
         if not ok then return nil, failure end
         mdt.revisions.save(a, 'bill', id, after, { summary = 'Edited' })
         mdt.audit.log(a, { action = 'bills.edit', record = { type = 'bill', id = id }, details = changes })
         changed(id)
-        return { id = id }
+        if not mdt.can(a, 'bills.view', target, SILENT) then return nil, 'restricted' end
+        return { id = id, revision = revision + 1, draft = after }
     end)
 
 
@@ -179,16 +192,19 @@ return function(shared)
         local bill = loadBill(id)
         if not bill then return nil, 'not_found' end
         local s = bill.status
+        local revision = validate.int(data.revision, 1)
+        if (s == 'draft' or s == 'review') and revision ~= bill.draft_revision then return nil, 'revision_conflict' end
 
         local ok, err
         if action == 'submit' and s == 'draft' then
-            if isCityHall(id) then ok, err = handOver(a, id, settings)
-            elseif settings.review then ok, err = setStatus(a, id, 'draft', 'review', nil, 'Sent to review') else ok, err = openVote(a, id, 'draft') end
-        elseif action == 'approve' and s == 'review' then ok, err = openVote(a, id, 'review', step)
-        elseif action == 'return' and s == 'review' and bill.origin then ok, err = sendBack(a, id, data.reason)
-        elseif action == 'return' and s == 'review' then ok, err = setStatus(a, id, 'review', 'draft', nil, 'Returned to draft', step)
-        elseif action == 'reject' and s == 'review' then ok, err = setStatus(a, id, 'review', 'rejected', { { 'decided_at', nil, 'NOW()' } }, 'Rejected in review', step)
-        elseif action == 'withdraw' and (s == 'draft' or s == 'review') then ok, err = setStatus(a, id, s, 'withdrawn', nil, 'Withdrawn')
+            if isCityHall(id) then ok, err = handOver(a, id, settings, revision)
+            elseif settings.review then ok, err = setStatus(a, id, 'draft', 'review', nil, 'Sent to review', nil, revision)
+            else ok, err = openVote(a, id, 'draft', nil, revision) end
+        elseif action == 'approve' and s == 'review' then ok, err = openVote(a, id, 'review', step, revision)
+        elseif action == 'return' and s == 'review' and bill.origin then ok, err = sendBack(a, id, data.reason, revision)
+        elseif action == 'return' and s == 'review' then ok, err = setStatus(a, id, 'review', 'draft', nil, 'Returned to draft', step, revision)
+        elseif action == 'reject' and s == 'review' then ok, err = setStatus(a, id, 'review', 'rejected', { { 'decided_at', nil, 'NOW()' } }, 'Rejected in review', step, revision)
+        elseif action == 'withdraw' and (s == 'draft' or s == 'review') then ok, err = setStatus(a, id, s, 'withdrawn', nil, 'Withdrawn', nil, revision)
         elseif action == 'close' and s == 'vote' then ok, err = decide(a, id)
         else return nil, 'bad_status' end
 

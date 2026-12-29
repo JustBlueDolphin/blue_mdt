@@ -1,26 +1,52 @@
 return function(shared)
     local REMIND_MINUTES = shared.REMIND_MINUTES
     local partiesOf = shared.partiesOf
-    local notifyAll = shared.notifyAll
+    local mdt = shared.mdt
     local partyIds = shared.partyIds
     local hearingNotice = shared.hearingNotice
 
-    -- Reminders: every party of a scheduled hearing gets one notice shortly before it starts.
+    local due <const> = [[status = 'scheduled' AND reminded_at IS NULL
+        AND starts_at > NOW() AND starts_at <= DATE_ADD(NOW(), INTERVAL ? MINUTE)]]
+
+    -- The scan only proposes IDs. Every edit and deletion uses this same lock.
+    -- A move or restoration clears the marker, starting a new reminder cycle.
+    local function remind(id)
+        return mdt.records.lock('hearing', id, function()
+            local people = partyIds(partiesOf('hearing', id))
+            local h = MySQL.single.await([[SELECT UNIX_TIMESTAMP(starts_at) AS startsAt, courtroom
+                FROM blue_mdt_courts_hearings WHERE id = ? AND ]] .. due, { id, REMIND_MINUTES })
+            if not h then return false end
+            local notice = { kind = 'hearing', title = hearingNotice('Court hearing at', h), link = { page = 'hearing', params = { id = id } } }
+            local recipients = {}
+            for _, cid in ipairs(people) do recipients[cid] = notice end
+            local statements = {
+                { query = 'UPDATE blue_mdt_courts_hearings SET reminded_at = NOW() WHERE id = ?', values = { id } },
+            }
+            local deliver = mdt.notify.enqueue(statements, recipients)
+            -- Never mark an appointment without durably storing all its notices.
+            if not MySQL.transaction.await(statements) then error('reminder transaction failed') end
+            deliver()
+            return true
+        end)
+    end
+
+    local function scan()
+        local rows = MySQL.query.await('SELECT id FROM blue_mdt_courts_hearings WHERE ' .. due ..
+            ' ORDER BY starts_at, id LIMIT 50', { REMIND_MINUTES }) or {}
+        for _, h in ipairs(rows) do
+            local ok, err = pcall(remind, h.id)
+            if not ok then lib.print.error(('hearing reminder %s failed: %s'):format(h.id, err)) end
+        end
+    end
+
     CreateThread(function()
         while true do
             Wait(60000)
-            -- A database error must not end the loop: log it and try again next minute.
-            local okLoop, loopErr = pcall(function()
-                local rows = MySQL.query.await([[SELECT id, UNIX_TIMESTAMP(starts_at) AS startsAt, courtroom FROM blue_mdt_courts_hearings
-                WHERE status = 'scheduled' AND reminded_at IS NULL AND starts_at > NOW() AND starts_at <= DATE_ADD(NOW(), INTERVAL ? MINUTE) LIMIT 50]], { REMIND_MINUTES }) or {}
-                for _, h in ipairs(rows) do
-                    if MySQL.update.await('UPDATE blue_mdt_courts_hearings SET reminded_at = NOW() WHERE id = ? AND reminded_at IS NULL', { h.id }) == 1 then
-                        local ok, err = pcall(notifyAll, partyIds(partiesOf('hearing', h.id)), { kind = 'reminder', title = hearingNotice('Court hearing at', h), link = { page = 'hearing', params = { id = h.id } } })
-                        if not ok then lib.print.error(('hearing reminder %s failed: %s'):format(h.id, err)) end
-                    end
-                end
-            end)
-            if not okLoop then lib.print.error(('hearing reminders failed: %s'):format(loopErr)) end
+            if mdt.ready then
+                local ok, err = pcall(scan)
+                if not ok then lib.print.error(('hearing reminders failed: %s'):format(err)) end
+            end
         end
     end)
+    return scan
 end

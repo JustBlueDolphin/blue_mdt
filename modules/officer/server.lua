@@ -104,7 +104,7 @@ mdt.callback('officer.profile', { read = true, offDuty = true, custom = true, re
         if dept then
             list[#list + 1] = {
                 id = dept.id, name = dept.name, short = dept.short, colour = dept.colour, logo = dept.logo,
-                role = m.role, rank = m.rank, active = online and online.memberships[dept.id] and online.memberships[dept.id].active or false,
+                role = m.role, rank = m.rank, active = mdt.units.onDuty(online, dept.id),
             }
         end
     end
@@ -154,6 +154,7 @@ mdt.callback('officer.update', { offDuty = true, custom = true, reason = 'Handle
 
     if data.photo ~= nil then
         if not mayChange(a, member, self, 'photo') then return nil, 'no_permission' end
+        if type(data.expected) ~= 'table' or type(data.expected.photo) ~= 'string' then return nil, 'bad_request' end
 
         local photo = data.photo == '' and '' or validate.imageUrl(data.photo)
         if not photo then return nil, 'bad_url' end
@@ -178,10 +179,10 @@ mdt.callback('officer.update', { offDuty = true, custom = true, reason = 'Handle
             local people, reason = mdt.members.of({ id }, member.citizenid)
             if reason then return nil, reason end
             if not require('modules.roster.access').rights(a, people[member.citizenid], id).profile then return nil, 'no_permission' end
-            for field in pairs(fields) do
-                if (current[field] or '') ~= data.expected[field] then return nil, 'stale' end
-            end
+            if fields.callsign ~= nil and (current.callsign or '') ~= data.expected.callsign then return nil, 'stale' end
         end
+        -- Both My profile and Roster must still be editing the image the user saw.
+        if fields.photo ~= nil and (current.photo or '') ~= data.expected.photo then return nil, 'stale' end
         if not mdt.current(a) then return nil, 'session_changed' end
         for field in pairs(fields) do
             if not mayChange(a, member, self, field, { silent = true }) then return nil, 'no_permission' end

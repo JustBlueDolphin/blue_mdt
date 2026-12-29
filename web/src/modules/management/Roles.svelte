@@ -13,7 +13,7 @@
     import { getPage } from '$lib/registry.js'
     import { open } from '$lib/router.svelte.js'
     import { can } from '$lib/session.svelte.js'
-    import { confirm } from '$lib/ui.svelte.js'
+    import { confirm, toast } from '$lib/ui.svelte.js'
     import ColourField from './ColourField.svelte'
     import Setting from './Setting.svelte'
     import { administratorSummary, explain, mcall, save } from './api.js'
@@ -58,11 +58,14 @@
     const selected = $derived(assignable.find(role => role.id === grant?.role))
     const searchType = $derived(can('officers.view') ? 'officer' : can('people.view') ? 'person' : null)
     const citizenid = $derived(grant?.byId ? grant.citizenid.trim().toUpperCase() : grant?.person?.id)
-    const listed = $derived(selected && citizenid && members?.rows.find(row =>
-        row.role === selected.id && row.citizenid === citizenid))
     const validId = $derived(citizenid && /^[A-Za-z0-9]{1,50}$/.test(citizenid))
-    // A stored job-scoped assignment may be inactive. Reissuing it lets the server check current employment.
-    const canGrant = $derived(selected && validId && (!listed || Array.isArray(listed.jobs)))
+    const canGrant = $derived(selected && validId)
+    // Only the server can tell which jobs still qualify, even for assignments on this page.
+    const coverage = $derived(canGrant && grant.result?.role === selected.id && grant.result.citizenid === citizenid &&
+        grant.result.version === version && grant.result.admin === !!selected.admin ? grant.result : null)
+    const missing = $derived(coverage?.jobs ? coverage.qualifyingJobs.filter(job => !coverage.jobs.includes(job)) : [])
+    const covered = $derived(coverage?.jobs ? coverage.qualifyingJobs.filter(job => coverage.jobs.includes(job)) : [])
+    const inactive = $derived(coverage?.jobs ? coverage.jobs.filter(job => !coverage.qualifyingJobs.includes(job)) : [])
     function jobLabel(name) {
         const label = overview.jobs.find(job => job.name === name)?.label
         return label && label.toLowerCase() !== name.toLowerCase() ? label + ' (' + name + ')' : label || name
@@ -145,18 +148,36 @@
         grant = { role: role?.id ?? null, person: null, citizenid: '', byId: !searchType }
     }
 
-    async function give() {
+    async function give(extend = false) {
         if (busy || !canGrant) return
         const role = selected
         const target = citizenid
+        const reviewed = coverage
+        if (extend && !missing.length) return
+        const seen = version
         busy = true
         try {
-            if (role.admin && !await confirm({
+            if (extend) {
+                if (!await confirm({
+                    title: 'Extend ' + role.name + ' for ' + target + '?',
+                    body: 'Add ' + missing.map(jobLabel).join(', ') + '. Keep the existing assignment for ' +
+                        reviewed.jobs.map(jobLabel).join(', ') + '.' + (role.admin ? ' ' + administratorSummary : ''),
+                    confirm: 'Extend assignment', danger: !!role.admin,
+                }) || coverage !== reviewed) return
+            } else if (role.admin && !await confirm({
                 title: 'Assign ' + role.name + ' to ' + target + '?', body: administratorSummary,
                 confirm: 'Grant administrator access', danger: true,
             })) return
-            if (!canGrant || selected.id !== role.id || selected.admin !== role.admin || citizenid !== target) return
-            if (await save('management.members.grant', { role: role.id, citizenid: target }, 'Role assigned')) {
+            if (!canGrant || selected.id !== role.id || selected.admin !== role.admin || citizenid !== target || seen !== version) return
+            grant.result = null
+            const result = await save('management.members.grant', {
+                role: role.id, citizenid: target, expectedAdmin: !!role.admin,
+                ...(extend && { expectedJobs: reviewed.jobs, extendJobs: reviewed.qualifyingJobs }),
+            }, null)
+            if (result?.changed === false) {
+                grant.result = { ...result, role: role.id, citizenid: target, version: seen }
+            } else if (result?.changed) {
+                toast(result.jobs ? 'Role assigned for ' + result.qualifyingJobs.map(jobLabel).join(', ') : 'Unrestricted role assigned', 'success')
                 grant = null
                 membersPage = 1
             }
@@ -355,7 +376,7 @@
 {#if grant}
     <Modal title="Assign role" width={480} draftKey={false} onclose={() => { if (!busy) grant = null }}>
         {#if grant.byId}
-            <TextField label="Citizen ID" bind:value={grant.citizenid} maxlength={50} disabled={busy} onenter={give}
+            <TextField label="Citizen ID" bind:value={grant.citizenid} maxlength={50} disabled={busy} onenter={() => give()}
                 error={citizenid && !validId ? 'Use only letters and numbers.' : null} />
         {:else}
             <RecordPicker label="Employee" types={[searchType]} bind:value={grant.person} placeholder="Search by name or citizen ID" disabled={busy} />
@@ -367,16 +388,27 @@
             </div>
         {/if}
         <Select label="Role" bind:value={grant.role} {options} placeholder="Choose a role" disabled={busy} />
-        <p class="text-sm text-muted">The employee must hold a qualifying {dept.short} job. This assignment applies only to their current matching jobs.</p>
+        <p class="text-sm text-muted">New assignments cover current qualifying {dept.short} jobs. Adding jobs to an active assignment requires a separate review.</p>
         {#if selected?.admin}<p class="notice" style:--tone="var(--tone-amber)">{administratorSummary}</p>{/if}
-        {#if Array.isArray(listed?.jobs)}
-            <p class="text-[13px] text-muted wrap-anywhere" role="status">{listed.jobs.length ? 'Already listed for ' + listed.jobs.map(jobLabel).join(', ') + '.' : 'No jobs in scope.'} Assigning again updates the jobs only if the old assignment is inactive.</p>
-        {:else if listed}
-            <p class="text-[13px] text-muted" role="status">This assignment has no job restriction. Remove it first to limit the role to current jobs.</p>
+        {#if coverage}
+            <div class="rounded-box-sm bg-well p-3 text-sm wrap-anywhere" role="status">
+                <strong>No changes made.</strong>
+                {#if coverage.jobs}
+                    <p>Already covered · {covered.map(jobLabel).join(', ')}</p>
+                    {#if missing.length}<p>Not covered · {missing.map(jobLabel).join(', ')}</p>{/if}
+                    {#if inactive.length}<p>Listed but no longer qualifying · {inactive.map(jobLabel).join(', ')}</p>{/if}
+                {:else}
+                    <p>This assignment has no job restriction. Remove it first to limit the role to current jobs.</p>
+                {/if}
+            </div>
         {/if}
         {#snippet footer()}
-            <Button variant="subtle" disabled={busy} onclick={() => grant = null}>Cancel</Button>
-            <Button disabled={busy || !canGrant} onclick={give}>Assign role</Button>
+            <Button variant="subtle" disabled={busy} onclick={() => grant = null}>{coverage ? 'Close' : 'Cancel'}</Button>
+            {#if missing.length}
+                <Button disabled={busy} onclick={() => give(true)}>Review extension</Button>
+            {:else}
+                <Button disabled={busy || !canGrant} onclick={() => give()}>{coverage ? 'Check again' : 'Assign role'}</Button>
+            {/if}
         {/snippet}
     </Modal>
 {/if}

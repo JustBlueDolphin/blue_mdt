@@ -32,6 +32,7 @@
     const editable = $derived(global ? data?.superadmin : data?.canEditCategories)
     const locked = $derived(!editable || busy || fetching || stale || !!error)
     const rule = $derived(data?.categories?.[kind]?.[category])
+    const dormant = $derived((data?.roles ?? []).filter(r => r.admin && rule?.roles?.['r' + r.id]))
     const roles = $derived((data?.roles ?? []).filter(r => !r.admin)
         .sort((a, b) => Number(!!b.defaultRole) - Number(!!a.defaultRole) || a.name.localeCompare(b.name)))
     const fields = $derived(global ? (data?.permissions ?? []).map(p => ({
@@ -237,6 +238,7 @@
                             </label>
                         {/each}
                         <p class="note">The most restrictive assigned exception wins. Department administrators retain access.</p>
+                        {@render savedExceptions()}
                     </div>
                 {/key}
             </section>
@@ -263,6 +265,7 @@
                     <span>{label(f.from)} → {label(values[f.key])}</span>
                 </div>
             {/each}
+            {#if !global}{@render savedExceptions()}{/if}
             {#snippet footer()}
                 <Button variant="subtle" disabled={busy} onclick={() => review = false}>Keep editing</Button>
                 <Button disabled={locked} onclick={commit}>{busy ? 'Saving…' : 'Save changes'}</Button>
@@ -270,6 +273,17 @@
         </Modal>
     {/if}
 {/if}
+
+{#snippet savedExceptions()}
+    {#if dormant.length}
+        <div class="note wrap-anywhere">
+            <p>These saved exceptions apply again if the role loses administrator access.</p>
+            {#each dormant as role (role.id)}
+                <p>{role.name} · {label(rule.roles['r' + role.id])}</p>
+            {/each}
+        </div>
+    {/if}
+{/snippet}
 
 <style>
     .bar, .line, .types, nav button, h3 { display: flex; align-items: center; gap: 8px 12px; }

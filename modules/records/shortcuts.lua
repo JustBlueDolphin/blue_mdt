@@ -98,6 +98,23 @@ local function ahead(a)
     end
 end
 
+-- The plate is an observation. Only a matching entity registration can bind
+-- the report to a specific vehicle across subsequent plate changes.
+local function vehicleRecord(a, entity, plate)
+    if GetResourceState('blue_vin') ~= 'started' then return end
+    local ok, vin = pcall(function()
+        local id = exports.blue_vin:GetEntityVin(entity)
+        if type(id) ~= 'string' or #id ~= 17 or not id:match('^%w+$') then return end
+        local record = exports.blue_vin:GetRecord(id)
+        if not record or record.scratched or record.status == 'scratched' or record.status == 'scrapped'
+            or (record.vin and record.vin ~= id) or (v.text(record.plate, 12) or ''):upper() ~= plate then return end
+        return id
+    end)
+    if ok and vin and mdt.can(a, 'vehicle.view', { type = 'vehicle', id = 'v:' .. vin }, { silent = true }) then
+        return 'v:' .. vin
+    end
+end
+
 mdt.callback('records.reports.front', { perm = 'reports.edit' }, function(a, data)
     local id = v.id(data.id)
     if not id then return nil, 'bad_request' end
@@ -107,11 +124,13 @@ mdt.callback('records.reports.front', { perm = 'reports.edit' }, function(a, dat
         if not mdt.can(a, 'vehicle.view') then return nil, 'no_permission' end
         local plate, vehicle = ahead(a)
         if not plate then return nil, 'no_vehicle_ahead' end
+        local record = vehicleRecord(a, vehicle, plate)
         local saved, err = mdt.records.update(a, 'report', id, {
-            { query = 'UPDATE blue_mdt_reports SET vehicle_plate=?,vehicle_model=NULL WHERE id=?', values = { plate, id } },
+            { query = "UPDATE blue_mdt_reports SET vehicle_plate=?,vehicle_model=NULL,vehicle_record=NULLIF(?,'') WHERE id=?", values = { plate, record or '', id } },
         }, { check = function(live)
             local allowed, problem = usable(live, id)
             if not allowed or not mdt.can(live, 'vehicle.view') then return false, problem or 'no_permission' end
+            if record and vehicleRecord(live, vehicle, plate) ~= record then return false, 'no_vehicle_ahead' end
             local now, current = ahead(live)
             return now == plate and current == vehicle, 'no_vehicle_ahead'
         end })

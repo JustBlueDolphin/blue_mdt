@@ -173,6 +173,14 @@ local function check(a, perm, env, read)
     return true
 end
 
+-- Audience estimates only. Apply live reach, visibility and tag rules without
+-- registering a watcher or authorising a player session.
+function access.permitsSnapshot(snapshot, perm, env)
+    if snapshot.source or snapshot.superadmin or not env or not departments.settled() then return false end
+    local read = READ[perm:match('%.([^%.]+)$')] == true
+    return #actor.granting(snapshot, perm) > 0 and check(snapshot, perm, env, read)
+end
+
 ---@param env MdtEnvelope
 ---@return boolean
 local function guarded(env)
@@ -356,16 +364,20 @@ function access.sqlFilter(subject, perm, recordType, alias)
     return '(' .. clause .. ')', params
 end
 
----Whether a record may be shown to anyone, including players outside the MDT: public visibility and no
----tag that restricts access.
+-- A type can withhold records in a workflow state such as a court draft.
+-- Use the same batch predicate for publication, public links and direct reads.
+local function publishable(def, id)
+    if not def.publishable then return true end
+    id = tostring(id)
+    return def.publishable({ id })[id] == true
+end
+
+---Whether a record may be shown to anyone, including players outside the MDT.
 ---@param recordType string
 ---@param id string|integer
 ---@return boolean
 function access.isPublic(recordType, id)
-    local env = records.envelope(recordType, id)
-    if not env or env.visibility ~= 'public' then return false end
-
-    return not guarded(env) and require('server.core.categories').permits(nil, env.type, env.department, env.category, true)
+    return access.publicIds(recordType, { id })[tostring(id)] == true
 end
 
 ---The ids in `ids` that are public. One batch.
@@ -373,10 +385,12 @@ end
 ---@param ids (string|integer)[]
 ---@return table<string, true>
 function access.publicIds(recordType, ids)
-    local out = {}
+    local def = records.type(recordType)
+    if not def or #ids == 0 then return {} end
+    local out, eligible = {}, def.publishable and def.publishable(ids)
 
     for id, env in pairs(records.envelopes(recordType, ids)) do
-        if env.visibility == 'public' and not guarded(env)
+        if (not def.publishable or eligible[id] == true) and env.visibility == 'public' and not guarded(env)
             and require('server.core.categories').permits(nil, env.type, env.department, env.category, true) then out[id] = true end
     end
 
@@ -396,11 +410,13 @@ function access.accessRights(subject, recordType, id)
     local target = { type = recordType, id = id }
     local opts = { silent = true }
     local publishPerm = def.permission .. '.publish'
+    -- Do the workflow read before evaluating permissions. setAccess also holds the record lock.
+    local available = publishable(def, id)
 
     return {
         canEdit = access.can(subject, def.permission .. '.access', target, opts),
         canSeal = access.can(subject, def.permission .. '.seal', target, opts),
-        canPublish = access.can(subject, publishPerm, target, opts),
+        canPublish = available and access.can(subject, publishPerm, target, opts),
     }
 end
 

@@ -28,6 +28,7 @@ const TEXTS = {
     unknown_person: 'Nobody has that citizen ID.',
     department_in_use: 'Department still in use. Check records, applications, notices, lockers, training history and pay overrides.',
     department_has_forms: 'This department owns application forms. Keep its current type and create a separate department for the new service.',
+    pay_overrides: 'Clear the affected overrides in PD Command → Ranks and pay before saving this change.',
     bad_name: 'Give it a name.',
     bad_short: 'Short codes are letters, digits and dashes.',
     bad_colour: 'Use a colour like #1971c2.',

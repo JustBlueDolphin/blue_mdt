@@ -81,6 +81,7 @@ export class DocSession {
     storageFailed = $state(false)
     parked = $state(null) // a capacity refusal code while unsent edits wait for room on the server
     draft = $state(false) // unsent edits from an earlier session of this document are waiting
+    missingHistory = $state(false)
 
     /**
      * @param {string} key character, mode and document: drafts and sharing never cross characters
@@ -241,6 +242,12 @@ export class DocSession {
         try {
             Y.applyUpdate(scratch, Y.encodeStateAsUpdate(this.ydoc))
             Y.applyUpdate(scratch, draft)
+            // Yjs can apply only part of a journal when an earlier peer update is missing.
+            // Converting that partial document would discard the unresolved edits.
+            if (scratch.store.pendingStructs || scratch.store.pendingDs) {
+                this.missingHistory = true
+                return false
+            }
             const merged = yXmlFragmentToProseMirrorRootNode(scratch.getXmlFragment('default'), schema)
             this.ydoc.transact(() => updateYFragment(this.ydoc, this.ydoc.getXmlFragment('default'), merged, { mapping: new Map(), isOMark: new Map() }), 'draft')
             this.dropDraft()
@@ -251,6 +258,7 @@ export class DocSession {
     dropDraft() {
         drafts.delete(this.key)
         this.draft = false
+        this.missingHistory = false
         this.persist()
     }
 

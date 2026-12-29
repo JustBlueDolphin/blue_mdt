@@ -162,6 +162,7 @@ return function(shared)
         -- Judicial kinds and rulings need court.rule in the department that will own the filing.
         local judicial = JUDICIAL[kind] or RULED[status]
         if judicial and not (mayAcl(a, 'court.rule') and mdt.access.heldBy(a, 'court.rule', COURT)) then return nil, 'no_permission' end
+        if visibility == 'public' and status == 'draft' then return nil, 'no_permission' end
 
         local lawyer = isLawyer(a)
         local caseNo, err = cleanCase(data.caseNo)
@@ -256,6 +257,13 @@ return function(shared)
             local ruling = JUDICIAL[doc.kind] or (moved and (RULED[status] or RULED[doc.status] or status == 'draft'))
             local action = ruling and 'rule' or nil
             if not mdt.can(a, ruling and 'court.rule' or 'court.edit', target) or ruling and not mdt.access.heldBy(a, 'court.rule', COURT) then return nil, 'no_permission' end
+            -- Both directions are protected by the lock shared with Access. A legacy
+            -- public draft must be unpublished before filing or it would reappear.
+            if moved and (status == 'draft' or doc.status == 'draft') then
+                local env = mdt.records.envelope('court_doc', id)
+                if not env then return nil, 'not_found' end
+                if env.visibility == 'public' then return nil, 'unpublish_first' end
+            end
 
             local caseNo, cerr = doc.case_no, nil
             if data.caseNo ~= nil then caseNo, cerr = cleanCase(data.caseNo) end

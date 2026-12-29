@@ -11,7 +11,7 @@ Use **Department → Applications** in the MDT or **General → Applications** i
 3. Under **Access**, choose who can respond, who can edit and who can see responses. For promotions and transfers, select at least one eligible job or deliberately change the audience.
 4. Try the form in **Preview**. Preview answers stay in that window. **Save draft** keeps the form private. Choose **Open form** and confirm when ready to accept submissions.
 
-Editing an open form applies immediately. Applicants who already submitted keep their original questions and answers. Someone who was still filling out an older version must reopen it. **Close form** stops new submissions and keeps earlier applications available for review. You can reopen a closed form. **Delete** permanently removes a draft or closed form along with all receipts, responses and reviewer notes. It requires confirmation and control of the form.
+Editing an open form applies immediately. Applicants who already submitted keep their original questions and answers. Applicants still filling it out can reload the revised form in the same window. **Close form** stops new submissions and keeps earlier applications available for review. You can reopen a closed form. **Delete** permanently removes a draft or closed form along with all receipts, responses and reviewer notes. It requires confirmation and control of the form.
 
 ## Who has access
 
@@ -41,7 +41,11 @@ Review direct grants under **Department → Permissions → Applications**. An a
 
 To correct a withdrawn application, select **Apply again** while eligible. **Reuse earlier answers** fills only blank questions whose ID, type, wording and accepted values still match. Check your answers before submitting. Reapplying replaces the withdrawn receipt and clears earlier feedback and notes.
 
+If the form changes before submission, choose **Reload and compare**. The server checks that the form is still open to you. Matching answers carry over. If questions changed, review the differences and choose **Use revised form** or **Back to answers**. Earlier answers that no longer match remain available for reference in this window. Check your answers and choose **Submit application** when ready.
+
 From **Manage forms**, choose **Responses** and filter by name, citizen ID or status. Mark an application **Under review**, **Accepted** or **Declined**. Applicants see the status and message. **Private reviewer note** stays within the authorised review team. Acceptance and decline are final. A decision records the result only. Complete hiring, promotion, transfer or court filing through the appropriate department workflow.
+
+If another reviewer saves first, choose **Reload and compare**. Compare the saved review with your edits. Unedited fields pick up the latest text. Choose **Keep my edits** or **Use saved review**, then **Save review** when ready. A final decision cannot be changed. Drafts stay in memory only while this window is open and access remains valid.
 
 The server checks form and response versions before saving. It audits staff reads, changes and decisions by identifier without copying answer text, messages or private notes into the audit log. Form questions and answers are plain text.
 

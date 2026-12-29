@@ -229,9 +229,9 @@ mdt.callback('mdt.session', { offDuty = true, custom = true, reason = 'Handler a
     return session(a)
 end)
 
-mdt.callback('mdt.close', { offDuty = true, custom = true, reason = 'Handler authorises the requested record or caller-owned session data.' }, function(a)
-    require('server.core.api').setOpen(a.source, nil)
-    docs.leaveAll(a.source)
+mdt.callback('mdt.close', { public = true, reason = 'Closes only the staff or civilian session of the caller.' }, function(src)
+    require('server.core.api').setOpen(src, nil)
+    docs.leaveAll(src)
     return true
 end)
 
@@ -325,9 +325,11 @@ mdt.callback('refs.backlinks', { read = true, custom = true, reason = 'Handler a
     local target = def and { type = def.name, id = id }
     if not def or not mdt.can(a, def.permission .. '.view', target) then return nil, 'restricted' end
 
-    local links = mdt.refs.backlinks(a, def.name, id, docs)
+    local links, cursor = mdt.refs.backlinks(a, def.name, id, docs, data.after)
+    if not links then return nil, cursor end
     -- The target may have been sealed while the query waited.
     if not mdt.can(a, def.permission .. '.view', target, { silent = true }) then return nil, 'restricted' end
+    if data.paged == true then return { rows = links, next = cursor } end
     return links
 end)
 
@@ -439,7 +441,7 @@ end)
 mdt.callback('units.setStatus', { offDuty = true, custom = true, reason = 'Handler authorises the requested record or caller-owned session data.' }, function(a, data)
     local value = validate.enum(data.status, mdt.units.STATUSES)
     if not value then return nil, 'bad_request' end
-    if #a.departments == 0 and value ~= 'offduty' then return nil, 'off_duty' end
+    if value ~= 'offduty' and not mdt.units.onDuty(a, a.primary) then return nil, 'off_duty' end
 
     mdt.units.setStatus(a, value)
 

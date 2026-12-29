@@ -25,15 +25,13 @@ end
 mdt.stats.provide('units.active', function(a) return unitStat(mdt.units.visible(a)) end)
 
 mdt.callback('dashboard.overview', { read = true, perm = 'dashboard.view' }, function(a)
-    local stats = mdt.stats.collect(a)
-    -- The unit count is taken from the listed units, so the figure and the list always agree.
+    -- Other providers can await. Read and filter units once, after they finish.
+    local stats, active = mdt.stats.collect(a, 'units.active')
     local units = mdt.units.visible(a)
 
-    for _, entry in ipairs(stats) do
-        if entry.key == 'units.active' and not entry.unavailable then
-            local fresh = unitStat(units)
-            entry.value, entry.hint = fresh.value, fresh.hint
-        end
+    if active then
+        local figure = unitStat(units)
+        active.value, active.hint = figure.value, figure.hint
     end
 
     return { stats = stats, units = units }

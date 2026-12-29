@@ -10,6 +10,9 @@ Court documents, the court calendar and the public docket for blue_mdt. Module f
   public, restricted or sealed, set through the shared access panel).
 - **Filing and decisions.** The MDT opens a draft first. Details save as they change. Filing waits for
   pending text edits and notifies the parties. Use Access to publish a filed document when authorised.
+  Before returning a public filing to Draft, use **MDT tools → Access** and choose a non-public visibility.
+  A draft cannot be published. Older drafts still marked Public stay hidden from the portal until someone
+  changes their visibility, files them and deliberately publishes them again.
   The Court panel on a report or case finds visible filings by their direct link or the default case
   number, so a document remains reachable after a court renumbers it.
   For a non-judicial filing in filed or pending status, a DOJ judge with `court.rule` and read access
@@ -25,6 +28,11 @@ Court documents, the court calendar and the public docket for blue_mdt. Module f
   Parties receive notices when the hearing moves to another courtroom, changes time, is cancelled
   or returns to Scheduled. A restricted filing starts with a restricted docket. For a sealed source,
   the form defaults to Sealed when available and otherwise warns the scheduler to review visibility.
+  A departing party receives a cancellation for the original appointment without a link or new location.
+  A civilian can open **/law docket** for their own unread notices, including those sent while offline.
+  This inbox covers notices created after the update. Older reminders remain in the staff inbox.
+  Mark a notice read to clear it and show older ones. The personal list contains only the hearing time,
+  courtroom and change. It does not grant access to the case.
 - **Warrants**: a warrant document can point to module A's `#warrant` record (`warrant_id`). There is no warrant
   table here.
 - **Named readers**: prosecutors, defense attorneys, judges and officers named as parties become named readers of
@@ -104,6 +112,8 @@ document is public).
 | `courts.updateHearing` | `hearings.edit` | `{ id, ...fields }` |
 | `courts.attendance` | `hearings.edit` | `{ id, citizenid, role, value = attended\|missed\|excused\|none }` |
 | `courts.deleteHearing` | `hearings.delete` | `{ id }` |
+| `courts.myNotices` | own character | `{}` returns up to six unread hearing notices with no record links |
+| `courts.readNotice` | own character | `{ id }` marks one hearing notice read |
 | `courts.publicDocket` | public, read, cost 2 | `{ from, days (1–31), query, page }` |
 | `courts.publicDocs` | public, read, cost 2 | `{ query, kind, page }` |
 | `courts.publicDoc` | public, read, cost 2 | `{ id }` |
@@ -128,7 +138,9 @@ Push events: `courts.changed` `{ id }` (to `court.view` holders) and `hearings.c
 
 ## Known limits
 
-- Hearing reminders run every 60 s, once per hearing (reset when it moves).
+- Hearing reminders run every 60 s. Changing the time or courtroom, or restoring a scheduled hearing,
+  resets the reminder. Its marker and the notices commit together. A failed live alert leaves the
+  saved notice available on the docket or in the staff inbox.
 - A calendar week returns at most 300 hearings.
 - Parties: at most 20 per document or hearing. Links: 20. Attachments: 10 images.
 - Approving discovery shares only the records the approver may share. The rest are reported per record.

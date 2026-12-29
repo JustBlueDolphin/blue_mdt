@@ -2,7 +2,7 @@
     import { untrack } from 'svelte'
     import { Button } from '$kit'
     import { call, onPush } from '$lib/api.js'
-    import { can } from '$lib/session.svelte.js'
+    import { can, session } from '$lib/session.svelte.js'
     import { router } from '$lib/router.svelte.js'
     import { ui } from '$lib/ui.svelte.js'
     import { dateTime } from '$lib/format.js'
@@ -71,10 +71,15 @@
             select(rows[0].id, true)
         }
     }
-    $effect(() => {
+    $effect.pre(() => {
         const id = params.id, number = params.call
         const intensive = params.view === 'icu' && can('medical.icu')
+        // A dashboard link can reopen the same tab after Back and a different local selection.
+        // Switching tabs alone should leave the clinician's place intact.
+        if (id || intensive) tab.openSequence
         if (clinical) untrack(() => {
+            request++
+            busy = false
             view = intensive ? 'icu' : 'patients'
             icuPage = 1
             selected = null
@@ -100,7 +105,7 @@
 {/snippet}
 
 {#if clinical && selected}
-    {#key selected.id}
+    {#key JSON.stringify([session.me?.citizenid, selected.id])}
         <Patient {...selected} {tab} back={() => { selected = null; if (view === 'patients') find() }} />
     {/key}
 {:else if clinical && view === 'patients'}

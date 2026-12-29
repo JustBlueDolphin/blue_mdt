@@ -131,10 +131,12 @@ local function readableVin(record)
     return type(record) == 'table' and not record.scratched and record.status ~= 'scratched'
 end
 ---@param known table<string, table>? records already fetched with vinRecords
+local function liveVin(vin, known)
+    if known then return known[vin] end
+    return external('blue_vin', 'GetRecord', vin)
+end
 local function vinHidden(vin, known)
-    local live
-    if known then live = known[vin] else live = external('blue_vin', 'GetRecord', vin) end
-    return not readableVin(live)
+    return not readableVin(liveVin(vin, known))
 end
 -- BOLOs keep a stable vehicle reference. Resolve an exact plate only if both
 -- the registration and its current plate are visible. Other searches must
@@ -152,13 +154,31 @@ end
 local function registrationTitle(record, vin)
     return type(record.plate) == 'string' and record.plate .. ' / ' .. vin or vin
 end
--- A vehicle BOLO's subject is the VIN (`v:<VIN>`): delivered as this placeholder once that VIN is hidden.
-local SCRATCHED <const> = 'Scratched VIN'
+-- blue_vin includes theft status in batched registrations. Providers with
+-- smaller records can supply IsStolen. Pending journal entries take precedence.
+local function registrationStatus(previous, record, vin, stolen)
+    if previous == 'stolen_pending' or previous == 'recovered_pending' then return previous end
+    if type(stolen) ~= 'boolean' then
+        if record.status == 'stolen' or record.stolen_at then stolen = true
+        elseif record.status == 'clean' then stolen = false
+        else stolen = external('blue_vin', 'IsStolen', vin) end
+    end
+    if type(stolen) ~= 'boolean' then return previous end
+    if stolen then return 'stolen' end
+    if previous == 'stolen' or previous == 'recovered' then return 'recovered' end
+    return 'registered'
+end
+-- A vehicle BOLO's subject is the VIN. Outages and scratches both hide it.
 local function boloVin(item) return type(item.subject) == 'string' and item.subject:match('^v:(.+)$') or nil end
 local function redactBolo(item, known)
     local vin = boloVin(item)
-    if vin and vinHidden(vin, known) then item.subject = SCRATCHED; return true end
-    return false
+    if not vin then return false end
+    local live = liveVin(vin, known)
+    if readableVin(live) then return false end
+    local scratched = type(live) == 'table' and (live.scratched or live.status == 'scratched')
+    item.subjectHidden = scratched and 'scratched' or 'unavailable'
+    item.subject = scratched and 'Scratched VIN' or 'Registration unavailable'
+    return true
 end
 local function revision(a, item, summary)
     mdt.revisions.save(a, item.kind, item.id, item, { summary = summary })
@@ -196,6 +216,12 @@ local function save(a, item, creating, extra)
         announceBolo(item.id, item.subject, item.status == 'open')
     end
     return item
+end
+local function importVehicle(a, vin, record)
+    local status = registrationStatus(nil, record, vin)
+    if not status then return nil, 'integration_unavailable' end
+    return save(a, { id = 'v:' .. vin, kind = 'vehicle', title = registrationTitle(record, vin),
+        subject = vin, status = status, data = {} }, true)
 end
 -- Module-bound F1 writer; no callback status/payload is accepted here.
 reconcile = function(a, item, callback)
@@ -298,6 +324,7 @@ local function list(a, kind, data, openOnly)
             visible = readableVin(live)
             if visible then
                 item.title = registrationTitle(live, item.subject)
+                item.status = registrationStatus(item.status, live, item.subject)
                 visible = query == '' or item.title:lower():find(query:lower(), 1, true) ~= nil
             end
         elseif kind == 'bolo' and redactBolo(item, known) then
@@ -348,6 +375,7 @@ for kind in pairs(kinds) do
                 local live = kind ~= 'vehicle' or known[item.id:sub(3)]
                 if kind ~= 'vehicle' or readableVin(live) then
                     local title = kind == 'vehicle' and registrationTitle(live, item.id:sub(3)) or item.title
+                    if kind == 'vehicle' then item.status = registrationStatus(item.status, live, item.id:sub(3)) end
                     out[item.id] = { title = title, subtitle = item.status }
                 end
             end
@@ -379,7 +407,8 @@ for kind in pairs(kinds) do
             if record.scratched or record.status == 'scratched' then return { id = item.id, kind = kind, status = 'scratched', title = 'Scratched VIN', data = {} } end
             item.title = registrationTitle(record, item.subject)
             local stolen = external('blue_vin', 'IsStolen', item.subject)
-            if stolen == nil then return nil, 'integration_unavailable' end
+            if type(stolen) ~= 'boolean' then return nil, 'integration_unavailable' end
+            item.status = registrationStatus(item.status, record, item.subject, stolen)
             item.data = { vin = record.vin, plate = record.plate, owner = record.citizenid, model = record.model, stolen = stolen }
             -- A fleet car has no owner: its garage record names the department.
             local garage = not record.citizenid and record.vehicle_id and external('blue_garages', 'GetVehicleStatus', record.vehicle_id)
@@ -468,9 +497,14 @@ mdt.callback('vehicles.lookup', { perm = 'vehicle.create' }, function(a, data)
         or (record.vin and record.vin ~= vin) then return nil, 'integration_failed' end
     local id = 'v:' .. vin
     local existing = row(id)
-    if existing then return get(a, 'vehicle', id) end
+    if existing then
+        local item, why = get(a, 'vehicle', id)
+        if not item then return nil, why end
+        item.status = registrationStatus(item.status, record, vin)
+        return item
+    end
     if not mdt.can(a, 'vehicle.view') then return nil, 'no_permission' end
-    return save(a, { id = id, kind = 'vehicle', title = record.plate .. ' / ' .. vin, subject = vin, status = 'registered', data = {} }, true)
+    return importVehicle(a, vin, record)
 end)
 for _, action in ipairs({ 'stolen', 'recovered' }) do
     mdt.callback('vehicles.' .. action, { perm = 'vehicle.' .. action }, function(a, data)
@@ -508,6 +542,26 @@ mdt.callback('vehicles.bolo.save', { custom = true, reason = 'Create checks bolo
     local id = item and item.id or newId()
     local details = item and item.data or {}; details.subjectType = subjectType
     return save(a, { id = id, kind = 'bolo', title = title, subject = target, status = status, data = details }, item == nil)
+end)
+-- Editors can retire a vehicle alert even when its registration is withheld.
+-- Only status changes. Neither the reply nor its announcement carries the subject.
+mdt.callback('vehicles.bolo.close', { perm = 'bolo.edit' }, function(a, data)
+    local id = v.id(data.id)
+    if not id then return nil, 'bad_request' end
+    return mdt.records.lock('bolo', id, function()
+        local item, err = get(a, 'bolo', id, 'edit')
+        if not item then return nil, err end
+        if not boloVin(item) then return nil, 'bad_request' end
+        if item.status == 'closed' then return true end
+        local ok, problem = mdt.records.update(a, 'bolo', id, { {
+            query = "UPDATE blue_mdt_vehicles_entries SET status='closed',updated_at=NOW() WHERE id=? AND kind='bolo'",
+            values = { id },
+        } })
+        if not ok then return nil, problem end
+        revision(a, { kind = 'bolo', id = id, status = 'closed' }, 'updated')
+        announceBolo(id, nil, false)
+        return true
+    end)
 end)
 mdt.doc('bolo.notes', { label = 'BOLO details', record = 'bolo', view = 'bolo.view', edit = 'bolo.edit' })
 mdt.callback('vehicles.bolo.delete', { perm = 'bolo.delete' }, function(a, data)
@@ -576,7 +630,7 @@ mdt.callback('vehicles.impound.create', { perm = 'impound.create' }, function(a,
     local vehicle, problem
     if not row(vehicleId) then
         if not mdt.can(a, 'vehicle.create') or not mdt.can(a, 'vehicle.view') then return nil, 'no_permission' end
-        vehicle, problem = save(a, { id = vehicleId, kind = 'vehicle', title = record.plate .. ' / ' .. vin, subject = vin, status = 'registered', data = {} }, true)
+        vehicle, problem = importVehicle(a, vin, record)
     else vehicle, problem = get(a, 'vehicle', vehicleId) end
     if not vehicle then return nil, problem end
     if busy[vehicleId] then return nil, 'busy' end
@@ -621,23 +675,37 @@ mdt.callback('vehicles.impound.release', { perm = 'impound.release' }, function(
     local item, err = get(a, 'impound', data.id, 'release')
     if not item then return nil, err end
     item = reconcile(a, item, 'vehicles.impound.release')
-    if item.status ~= 'active' or busy[item.subject] then return nil, 'busy' end
+    if item.status ~= 'active' then return nil, 'busy' end
     if not mdt.can(a, 'impound.edit', ref('impound', item.id)) then return nil, 'no_permission' end
+    if busy[item.subject] then return nil, 'busy' end
     busy[item.subject] = true
     local ran, result, problem = pcall(function()
+        -- Another release may have completed during the permission checks.
+        local current = row(item.id)
+        if not current or current.status ~= 'active' or current.subject ~= item.subject then return nil, 'busy' end
+        item = current
         item.status = 'releasing'
+        item.data.externalError = nil
         local saved, issue = save(a, item, false); if not saved then return nil, issue end
-        if not mdt.can(a, 'impound.release', ref('impound', item.id)) then
-            item.status = 'failed'; item.data.externalError = 'no_permission'; save(a, item, false)
-            return nil, 'no_permission'
+        local ok, refusal
+        if mdt.can(a, 'impound.release', ref('impound', item.id)) then
+            -- The lot checks the real officer's staff rights.
+            ok, refusal = external('blue_garages', 'ReleaseImpound', a.source, item.data.vehicleId)
+        else
+            refusal = 'no_permission'
         end
-        -- Pass the real officer source: never use src=0 to bypass garage lot staff policy.
-        local ok, exportErr = external('blue_garages', 'ReleaseImpound', a.source, item.data.vehicleId)
-        -- A police hold refuses the release and the vehicle stays in the lot: the impound is still active.
-        if exportErr == 'police_hold' then item.status = 'active'; save(a, item, false); return nil, 'police_hold' end
-        item.status = ok and 'released' or policy.outcome(exportErr)
-        item.data.externalError = exportErr
-        if ok then item.data.releasedAt = os.time(); item.data.feesWaived = true end
+        if ok ~= true then
+            -- A refused release leaves the existing seizure intact. Keep an
+            -- uncertain attempt in 'releasing' so reconciliation can only settle
+            -- it as released, never as a seizure that failed to take place.
+            if policy.outcome(refusal) == 'failed' then item.status = 'active' end
+            item.data.externalError = refusal or 'integration_failed'
+            local recorded, failure = save(a, item, false)
+            if not recorded then return nil, failure end
+            return nil, item.data.externalError
+        end
+        item.status = 'released'
+        item.data.releasedAt, item.data.feesWaived = os.time(), true
         return save(a, item, false)
     end)
     busy[item.subject] = nil
@@ -721,7 +789,8 @@ AddEventHandler('blue_vin:stolenChanged', function(vin, _, _, via)
             if external('blue_vin', 'IsStolen', vin) ~= stolen then return false end
             -- Only a stolen record is recovered: a clean one stays as it is.
             local latest = row(id)
-            return stolen or (latest ~= nil and latest.status == 'stolen')
+            if not latest or latest.status == 'stolen_pending' or latest.status == 'recovered_pending' then return false end
+            return stolen or latest.status == 'stolen'
         end)
     end)
 end)

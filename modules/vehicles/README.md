@@ -12,6 +12,8 @@ start a report or BOLO from the vehicle. The citizen profile also supports a BOL
 **Open BOLOs** on the dashboard clears earlier searches and shows active alerts. With the VIN registry running, you can enter an exact current plate in **BOLOs** or global search to find alerts linked to a registration you may read. Turn off **Open only** to include closed alerts.
 After a plate change, search Vehicles by the full current plate or VIN. The registration and its subject
 links use the current plate. A report keeps the plate recorded at the incident.
+An editor can close a vehicle BOLO when its VIN is scratched or the registry is unavailable. The alert keeps its original subject. The close action sends only the alert ID and returns confirmation.
+First lookup and first impound copy the current theft status. Lists, links and details use the live registry for subsequent changes while preserving pending journal entries.
 The vehicle panel on a report uses `vehicles.vehicle.get` with `summary: true` to show the owner,
 stolen status and BOLOs. It omits loan, security and history details. Open warrants are checked separately
 under the viewer's permissions. A failed lookup is labelled unavailable.
@@ -41,7 +43,20 @@ Live locating is a separate `weapons.locate` operation with required nonblank fr
 
 `/mdtimpound` checks vehicle existence/type, officer distance (six metres), routing bucket and every supported GTA seat (-1 through 15). Network ownership is not required for parked vehicles. Authoritative VIN resolves the player vehicle id. Lot drop-off zone, reason, fee and hold duration are server controlled. Options expose only lot key/label and public reason policies; command errors explain permission, drop-off-zone, identity, occupied-seat, garage-state and service failures and include the returned refusal code; unknown codes stay visible.
 
-Create/release use the same vehicle lock key. Definite refusals (`occupied`, `state`, `busy`, `wrong_type`, `invalid`, `vetoed`, `no_lot`, `no_vehicle`, `not_staff`, `not_impounded`, trust/resource-unavailable and other explicit refusal codes) become `failed`. Only unknown responses/exceptions retain `needs_review`. Failed validation after preparation attempts a checked transition to `failed`. If authority was revoked during that await, checked persistence can itself refuse the transition: the intention remains pending for an authorised manager; this module never bypasses a revoked permission.
+Creation and release share a vehicle lock. A refused seizure becomes `failed`. A seizure with an unknown outcome stays in `needs_review`. If the officer loses permission before the final write, the pending record remains available for a manager to review.
+
+A refused release returns the garage error and keeps the seizure `active`, including its fees and any police hold. A permitted officer can retry after the refusal is resolved. A release with an unknown outcome stays in `releasing` until the garage confirms the car has left or a manager reconciles the record. Only a confirmed administrative release records waived fees.
+
+### Reviewing older failed releases
+
+Earlier versions could mark an existing impound `failed` when a lot refused release. Failed seizures use the same status. The MDT leaves these historical records closed. The garage exports identify the vehicle but omit the current order ID and originating resource, so the MDT cannot verify whether a later seizure has replaced the original one.
+
+1. Have a records manager inspect the impound history. Confirm the status changed from `active` to `releasing` and then `failed` for the same MDT impound ID and registered vehicle ID. Record the lot, refusal and time. A plate or refusal code alone is insufficient.
+2. Have a garage administrator independently check the impound audit for that vehicle in `/garageadmin`. Confirm that the seizure has `orderId` equal to the MDT impound ID and `resource` equal to `blue_mdt`. Check for a later collection, release or replacement seizure.
+3. Before treating the vehicle as still held under that order, have an authorised operator verify the current garage record read-only. The vehicle must be `impounded` at the same lot. Its `blue_garages_impounds` row must match the registered `vehicle_id` and carry the same `metadata.orderId` and `metadata.resource`. Stop if evidence is missing, conflicting or changing. Refer the case to the garage administrator.
+4. Document the verified outcome and both IDs in the incident file. If release is still authorised, lot staff can use the normal garage release process after checking all holds and fee rules. Confirm the result in the garage audit. Leave the historical MDT entry intact. Do not edit database rows, repeat the seizure or lift a police hold to repair a record.
+
+### Reconciliation
 
 Before blocking another seizure, and when opening an impound detail, GetVehicleStatus reconciles unsettled records even across departments or read-only sharing. Stored/out and not_found (deleted/scrapped) garage rows are settled; impounded, quarantined, transition and unknown states remain busy. Transition returns busy only for this attempt; there is no sticky cache, so retry after the garage operation finishes. Read-only viewers receive the settled record and stopped estimate clock.
 
@@ -77,7 +92,7 @@ Callbacks (all prefixed `vehicles.`):
 - `{vehicle,bolo,impound,weapon}.get`: corresponding view, record policy rechecked after reads. Impound get may reconcile with the F1 system writer and therefore is not read-only.
 - `lookup`: vehicle.create and vehicle.view, explicit acquisition.
 - `stolen`, `recovered`: vehicle action and vehicle.edit on the record.
-- `bolo.save`: custom create/edit policy with subject view; `bolo.delete`: bolo.delete.
+- `bolo.save` checks creation or edit rights and subject view. `bolo.close` requires `bolo.edit` on a vehicle BOLO and changes only its status. `bolo.delete` requires `bolo.delete`.
 - `impound.options`: impound.view; `impound.create`: create + edit; `impound.release`: release + edit.
 - `impound.resolve`: vehicles.manage + record edit, validated reason/status.
 - `weapon.observe`: weapon.create, or weapon.edit on an existing record.

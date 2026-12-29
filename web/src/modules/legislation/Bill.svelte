@@ -3,7 +3,7 @@
     // step; the buttons only show what it says this viewer may do.
     import { Button } from '$kit'
     import { call, errorText, onPush } from '$lib/api.js'
-    import { flushEditors } from '$lib/editorLifecycle.js'
+    import { saveEditor } from '$lib/editorLifecycle.js'
     import { dateTime, toLocalInput } from '$lib/format.js'
     import { close, open, setTitle } from '$lib/router.svelte.js'
     import { confirm, toast } from '$lib/ui.svelte.js'
@@ -17,7 +17,9 @@
     import TextArea from '$lib/components/TextArea.svelte'
     import TextField from '$lib/components/TextField.svelte'
     import BillCharges from './BillCharges.svelte'
+    import BillConflict from './BillConflict.svelte'
     import BillVote from './BillVote.svelte'
+    import { formOf } from './draft.js'
     import Badge from '$lib/components/Badge.svelte'
     import { BILL_STATUS, KINDS, fail, fromLocalInput } from './util.js'
     const loadEditor = () => import('$lib/components/editor/Editor.svelte')
@@ -28,29 +30,46 @@
     let error = $state(null)
     let form = $state(null)
     let saved = $state('')
+    let newer = $state(null)
+    let comparing = $state(false)
+    let preview = $state(null)
+    let previewVersion = $state(0)
+    let request = 0
     let busy = $state(false)
     let effective = $state('')
     let returning = $state(false)
     let reason = $state('')
 
-    function formOf(b) {
-        return {
-            title: b.title,
-            charges: b.charges.map((c) => ({ ...c, description: c.description ?? '' })),
-            voters: { mode: b.voters?.mode ?? 'people', people: b.voters?.people ?? [], role: b.voters?.role ?? null },
-            quorum: b.quorum, majority: b.majority, voteHours: b.voteHours,
-        }
+    function accept(next, edits = null) {
+        bill = next
+        const baseline = formOf(next)
+        saved = JSON.stringify(baseline)
+        form = edits ?? baseline
+        newer = null
+        comparing = false
+        setTitle(tab.key, next.title, `${next.id} - ${KINDS[next.kind] ?? next.kind}`)
     }
 
-    async function load() {
+    async function load(compare = false) {
+        const id = params.id, sequence = ++request
         try {
-            bill = await call('legislation.bill', { id: params.id })
+            const next = await call('legislation.bill', { id })
+            if (id !== params.id || sequence !== request) return
             error = null
-            form = formOf(bill)
-            saved = JSON.stringify(form)
+            // A push may have started loading before the first keystroke.
+            if (bill?.id === id && (dirty || newer || returning || compare === true)) {
+                if (bill.revision !== next.revision || bill.status !== next.status) {
+                    newer = next
+                    returning = false
+                    if (compare === true) comparing = true
+                }
+                return
+            }
+            accept(next)
             effective = toLocalInput(Math.floor(Date.now() / 1000) + 300)
-            setTitle(tab.key, bill.title, `${bill.id} - ${KINDS[bill.kind] ?? bill.kind}`)
         } catch (err) {
+            if (id !== params.id || sequence !== request) return
+            if (dirty && !['restricted', 'no_access', 'no_permission', 'not_found'].includes(err.code)) return fail(err)
             error = errorText(err)
         }
     }
@@ -59,10 +78,11 @@
         params.id
         load()
     })
-    $effect(() => onPush('legislation.changed', (data) => data?.id === params.id && !dirty && load()))
+    $effect(() => onPush('legislation.changed', (data) => data?.id === params.id && !busy && load()))
 
     const dirty = $derived(form !== null && JSON.stringify(form) !== saved)
     const editing = $derived(bill?.can.edit === true)
+    const canOpen = $derived(preview != null && preview.eligible >= preview.needed)
 
     const steps = $derived(bill?.review === false ? ['draft', 'vote', 'passed', 'enacted'] : ['draft', 'review', 'vote', 'passed', 'enacted'])
     const stepIndex = $derived(bill ? steps.indexOf(bill.status) : -1)
@@ -70,6 +90,7 @@
     function payload() {
         return {
             id: bill.id,
+            revision: bill.revision,
             title: form.title,
             charges: form.charges.map((c) => ({ code: c.code, title: c.title, class: c.class, fine: Number(c.fine) || 0, jail: Number(c.jail) || 0, points: Number(c.points) || 0, description: c.description })),
             voters: form.voters.mode === 'role' ? { mode: 'role', role: form.voters.role } : { mode: 'people', people: form.voters.people },
@@ -77,15 +98,31 @@
         }
     }
 
+    async function handleFailure(err) {
+        if (['revision_conflict', 'not_draft', 'bad_status'].includes(err.code)) {
+            await load(true)
+            if (newer) return
+        }
+        if (err.code === 'no_voters') previewVersion++
+        fail(err)
+    }
+
     async function save(quiet = false) {
+        if (busy || newer) return false
+        request++
         busy = true
         try {
-            await call('legislation.saveBill', payload())
-            saved = JSON.stringify(form)
+            const input = payload()
+            const sent = JSON.stringify(form)
+            const result = await call('legislation.saveBill', input)
+            if (input.id !== params.id || input.id !== bill.id) return false
+            const edits = sent !== JSON.stringify(form) ? form : null
+            accept({ ...bill, ...result.draft, revision: result.revision }, edits)
+            if (edits) return false
             if (!quiet) toast('Saved', 'success')
             return true
         } catch (err) {
-            fail(err)
+            await handleFailure(err)
             return false
         } finally {
             busy = false
@@ -103,9 +140,9 @@
     // write access, including direct-to-vote submission and draft withdrawal.
     async function readyForChange(id, status) {
         if (status === 'draft') {
-            try { await flushEditors(tab.key) }
+            try { await saveEditor(tab.key, 'legislation.bill', id) }
             catch {
-                toast('The bill text has not finished saving. Check the editor and try again.', 'error')
+                toast('Open Bill text and resolve any unsent edits before continuing.', 'error')
                 return false
             }
         }
@@ -117,18 +154,22 @@
     }
 
     async function advance(action) {
-        if (busy) return
-        const { id, status } = bill
+        if (busy || newer) return
+        const current = bill
+        const { id, status } = current
         if (CONFIRM[action] && !(await confirm(CONFIRM[action]))) return
+        if (bill !== current || newer || busy) return
         if (dirty && !(await save(true))) return
+        const revision = bill.revision
+        request++
         busy = true
         try {
             if (!await readyForChange(id, status)) return
-            const result = await call('legislation.advance', { id, action, effectiveAt: action === 'enact' ? fromLocalInput(effective) : undefined })
+            const result = await call('legislation.advance', { id, revision, action, effectiveAt: action === 'enact' ? fromLocalInput(effective) : undefined })
             if (action === 'enact' && result?.law) toast(`Enacted as version ${result.version}`, 'success')
             await load()
         } catch (err) {
-            fail(err)
+            await handleFailure(err)
         } finally {
             busy = false
         }
@@ -138,11 +179,11 @@
     async function sendBack() {
         busy = true
         try {
-            await call('legislation.advance', { id: bill.id, action: 'return', reason })
+            await call('legislation.advance', { id: bill.id, revision: bill.revision, action: 'return', reason })
             toast('Sent back', 'success')
             close(tab.key)
         } catch (err) {
-            fail(err)
+            await handleFailure(err)
         } finally {
             busy = false
         }
@@ -194,23 +235,30 @@
                     {#if bill.status === 'vote' && bill.deadline}<span>Vote closes {dateTime(bill.deadline)}</span>{/if}
                 </div>
             </div>
-            <div class="flex flex-wrap gap-2">
+            <div class="flex flex-wrap gap-2" inert={!!newer}>
                 {#if bill.can.delete}<Button variant="danger" disabled={busy} onclick={remove}><Icon name="trash" size={16} /> Delete</Button>{/if}
                 {#if bill.can.withdraw}<Button variant="subtle" disabled={busy} onclick={() => advance('withdraw')}>Withdraw</Button>{/if}
                 {#if editing}<Button variant="subtle" disabled={busy || !dirty} onclick={() => save()}>Save</Button>{/if}
                 {#if bill.can.submit}
-                    <Button disabled={busy} onclick={() => advance('submit')}>{bill.review === false ? 'Open vote' : 'Send to review'}</Button>
+                    <Button disabled={busy || (!bill.review && !canOpen)} onclick={() => advance('submit')}>{bill.review === false ? 'Open vote' : 'Send to review'}</Button>
                 {/if}
                 {#if bill.can.review}
                     <Button variant="danger" disabled={busy} onclick={() => advance('reject')}>Reject</Button>
                     <Button variant="subtle" disabled={busy} onclick={() => (bill.toJustice ? (returning = true) : advance('return'))}>Return to draft</Button>
-                    <Button disabled={busy} onclick={() => advance('approve')}>Open vote</Button>
+                    <Button disabled={busy || !canOpen} onclick={() => advance('approve')}>Open vote</Button>
                 {/if}
                 {#if bill.can.close}
                     <Button variant={bill.can.vote ? 'subtle' : 'filled'} disabled={busy} onclick={() => advance('close')}>Close vote</Button>
                 {/if}
             </div>
         </header>
+
+        {#if newer}
+            <div class="notice flex items-center justify-between gap-2" style="--tone: var(--tone-amber)" role="status">
+                <span>This bill changed. Your copy is still here.</span>
+                <Button size="sm" onclick={() => comparing = true}>Review changes</Button>
+            </div>
+        {/if}
 
         {#if bill.status === 'draft' && bill.returnReason}
             <div class="notice max-h-32 overflow-y-auto wrap-anywhere" style="--tone: var(--tone-amber)">
@@ -268,18 +316,26 @@
                     {:else if bill.frozen}
                         <DocView class="overflow-y-auto" html={bill.frozenHtml ?? ''} />
                     {:else}
-                        <DocView class="overflow-y-auto" doc="legislation.bill" id={bill.id} />
+                        {#key bill.revision}
+                            <DocView class="overflow-y-auto" doc="legislation.bill" id={bill.id} />
+                        {/key}
                     {/if}
                 </Card>
             </div>
 
             <div>
-                <BillVote {bill} bind:form {editing} {busy} onvote={vote} />
+                <BillVote {bill} bind:form bind:preview {previewVersion} {editing} {busy} onvote={vote} onstale={() => load(true)} />
                 <BillCharges {bill} bind:form {editing} />
             </div>
         </div>
     {/if}
 </div>
+
+{#if newer && comparing && !error}
+    {#key newer.revision}
+        <BillConflict base={JSON.parse(saved)} mine={form} {newer} onclose={() => comparing = false} onapply={(merged) => accept(newer, merged)} />
+    {/key}
+{/if}
 
 {#if returning && bill}
     <Modal title="Return to draft" onclose={() => (returning = false)}>

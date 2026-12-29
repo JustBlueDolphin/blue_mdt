@@ -19,7 +19,8 @@ local function open(public, page)
     if nui.mode() or IsPauseMenuActive() then return end
 
     local name = public and 'mdt.publicSession' or 'mdt.session'
-    local result = lib.callback.await('blue_mdt:' .. name, false, {})
+    local answered, result = pcall(lib.callback.await, 'blue_mdt:' .. name, false, {})
+    if not answered then result = nil end
 
     if not result or not result.ok then
         lib.notify({ title = 'MDT', description = ERRORS[result and result.error] or 'The MDT could not open.', type = 'error' })

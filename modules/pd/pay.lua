@@ -78,7 +78,6 @@ local function describe(a, dept, level, grade, previous)
     local row = previous and previous.enabled == 1 and previous
     local lock
     if not supported(grade) then lock = 'Unsupported Qbox pay or title'
-    elseif level < dept.jobs[a.job] then lock = 'Outside this department'
     elseif row and row.department_id ~= dept.id then lock = 'Originally managed by another department'
     elseif not a.superadmin then
         if level >= a.grade then lock = 'Your job grade or higher'
@@ -90,12 +89,18 @@ local function describe(a, dept, level, grade, previous)
             end
         end
     end
+    -- Older mappings can already exclude an active override. Keep every
+    -- ownership and rank check, and allow only its explicit retirement.
+    local resetOnly = false
+    if not lock and level < dept.jobs[a.job] then
+        if row then resetOnly = true else lock = 'Outside this department' end
+    end
     local original = row and { name = row.base_name, payment = row.base_pay }
     local conflict = row and (protected(grade, row) or not same(grade, { name = row.title, payment = row.payment }))
     return {
         level = level, name = grade.name, payment = grade.payment, version = previous and previous.version or 0,
         boss = grade.isboss == true, bank = grade.bankAuth == true, original = original,
-        lock = lock, conflict = conflict == true,
+        lock = lock, resetOnly = resetOnly, conflict = conflict == true,
     }
 end
 
@@ -169,7 +174,7 @@ local function change(a, data)
         local grade = job.grades[level]
         if not grade then return nil, 'stale' end
         local info = describe(a, dept, level, grade, previous)
-        if info.lock then return nil, 'above_rank' end
+        if info.lock or (info.resetOnly and not data.reset) then return nil, 'above_rank' end
         if not same(info, expected) or expected.version ~= info.version or expected.bank ~= info.bank
             or expected.boss ~= info.boss or expected.conflict ~= info.conflict then return nil, 'stale' end
         local before, after = snapshot(grade), { name = nextName, payment = payment }

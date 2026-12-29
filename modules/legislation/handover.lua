@@ -45,7 +45,7 @@ return function(shared)
             values = { department, visibility, json.encode(acl), id } }
     end
 
-    local function handOver(a, id, settings)
+    local function handOver(a, id, settings, revision)
         local ok, err = mdt.docs.lock('bill', id, function()
             local env = mdt.records.envelope('bill', id)
             if not env then return nil, 'not_found' end
@@ -66,14 +66,14 @@ return function(shared)
                     { 'quorum', settings.quorum }, { 'majority', settings.majority }, { 'vote_hours', settings.voteHours },
                 }),
                 moveTo(id, department, env.visibility, acl),
-            }, { check = statusIs(id, 'draft') })
+            }, { check = statusIs(id, 'draft', nil, revision) })
         end)
         if not ok then return nil, err end
         recordStep(a, id, 'draft', 'review', 'Sent to justice for review')
         return true
     end
 
-    local function sendBack(a, id, reason)
+    local function sendBack(a, id, reason, revision)
         reason = validate.text(reason, 500)
         if not reason then return nil, 'reason_required' end
         local bill
@@ -84,7 +84,7 @@ return function(shared)
             return mdt.records.update(a, 'bill', id, {
                 statusUpdate(id, 'review', 'draft', { { 'return_reason', reason }, { 'origin', nil, 'NULL' } }),
                 moveTo(id, origin.department, origin.visibility, origin.acl),
-            }, { action = 'review', check = statusIs(id, 'review') })
+            }, { action = 'review', check = statusIs(id, 'review', nil, revision) })
         end)
         if not ok then return nil, err end
         recordStep(a, id, 'review', 'draft', 'Sent back by justice')

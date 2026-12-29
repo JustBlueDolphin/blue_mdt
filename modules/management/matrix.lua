@@ -98,7 +98,13 @@ return function(shared)
                 if not admin.categories.valid(data.rule, roles) then return nil, 'bad_request' end
                 local before = ((dept.categories or {})[kind] or {})[name]
                 key = ('access:%d:%s:%s'):format(deptId, kind, name)
-                value = data.rule
+                -- Editors submit only non-administrator fields. Preserve any previous
+                -- exception while a role is an administrator, including on a default reset.
+                value = shared.model.clone(data.rule)
+                for _, role in ipairs(dept.roles) do
+                    local id = 'r' .. role.id
+                    if role.admin and before then value.roles[id] = before.roles[id] end
+                end
                 details = { kind = kind, category = name, before = before, after = value }
                 action, summary = 'management.category', 'Changed ' .. kind .. ' access for ' .. name
             else

@@ -180,8 +180,8 @@ require('modules.courts.documents')(shared)
 require('modules.courts.discovery')(shared)
 require('modules.courts.hearings')(shared)
 require('modules.courts.portal')(shared)
-require('modules.courts.reminders')(shared)
+local scanReminders = require('modules.courts.reminders')(shared)
 
 local partyAcl = shared.partyAcl
 -- For modules/courts/test.lua.
-return { readers = readers, cleanCase = cleanCase, partyAcl = partyAcl }
+return { readers = readers, cleanCase = cleanCase, partyAcl = partyAcl, scanReminders = scanReminders }

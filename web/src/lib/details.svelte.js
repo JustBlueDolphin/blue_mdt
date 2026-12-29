@@ -15,14 +15,14 @@ export function recordDetails(write, reload, fail) {
         editable = allowed
     }
     const commit = queue(async (id, generation) => {
-        if (id !== record || generation !== session.generation) return false
+        if (id !== record || generation !== session.identity) return false
         if (!editable || !state.saved) return true
         const edits = changed($state.snapshot(state.form), state.saved)
         if (!edits) { state.failed = false; return true }
         state.saving = true
         try {
             await write(id, edits)
-            if (generation !== session.generation || id !== record) return false
+            if (generation !== session.identity || id !== record) return false
             // The next read may normalise a field. It must not overwrite typing made during the write.
             Object.assign(state.saved, edits)
             state.failed = false
@@ -30,7 +30,7 @@ export function recordDetails(write, reload, fail) {
             await reload()
             return true
         } catch (err) {
-            if (id === record && generation === session.generation) {
+            if (id === record && generation === session.identity) {
                 state.failed = true
                 fail(err)
             }
@@ -39,5 +39,5 @@ export function recordDetails(write, reload, fail) {
             state.saving = false
         }
     })
-    return { state, accept, save: () => commit(record, session.generation) }
+    return { state, accept, save: () => commit(record, session.identity) }
 }

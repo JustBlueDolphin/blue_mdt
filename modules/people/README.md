@@ -23,9 +23,15 @@ ordinary police roles, remove their `warrants.create` grants under Management â†
 `warrants.request`. Check **Everyone**, the officerâ€™s other roles and department administrator access as well. Migration 005 stores the search scope,
 request details, source report and decision.
 
-**Arrest on this warrant** adds the suspect and the charges to a new report before marking the warrant
-served. If a later step fails, **Open arrest report** reopens that draft during the same MDT session.
-Check the charges and warrant status before marking it served manually. A search warrant has no arrest action.
+**Arrest on this warrant** reuses the report that supplied the charges. If those charges have changed,
+review the report and warrant before proceeding. For a standalone arrest warrant, the server creates
+one report with the suspect and charges, links it and marks the warrant served in one transaction.
+After a lost reply or reconnect, reopen the warrant and select **Open arrest report**. Retrying returns
+the same report and preserves later edits. A search warrant has no arrest action.
+
+On a filing or hearing, select **Sentence** beside a defendant to see their available reports and
+sentences. A sentence linked both directly and through its report appears once. If no choices are
+available, use **Record a separate sentence** only for a distinct offence.
 
 ## Expungement orders
 
@@ -51,7 +57,7 @@ Document: `person.notes` with lazy shared Editor and tab owner. Upload purpose: 
 
 ## Callbacks, events and lists
 
-Every callback starts `people.`: `search`, `profile`, `photo`, `license`, `vehicles`, `properties`, `charges`, `records`, `record`, `issueWarrant`, `requestWarrant`, `decideWarrant`, `resolveWarrant`, `sentence`, `collectFine`, `applyJail`, `reviewFine`, `unsettledDeposits`, `depositBalance`, `resolveDeposit`, `settings`, `saveSettings`, `timeline`. Every read-only callback declares `read = true`. Writes validate fields, use server-resolved citizens and charges, and log revisions/audits. New records, settings, manual review and ordinary edits use checked records.create/update. System effect-state transitions use the F1 module-bound writer described below.
+Every callback starts `people.`. The callbacks include `search`, `profile`, `photo`, `license`, `vehicles`, `properties`, `charges`, `records`, `record`, `issueWarrant`, `requestWarrant`, `decideWarrant`, `resolveWarrant`, `arrestWarrant`, `sentenceOptions`, `sentence`, `collectFine`, `applyJail`, `resetJail`, `reviewFine`, `unsettledDeposits`, `depositBalance`, `resolveDeposit`, `settings`, `saveSettings`, `timeline`. Every read-only callback declares `read = true`. Writes validate fields, use server-resolved citizens and charges, and log revisions/audits. New records, settings, manual review and ordinary edits use checked records.create/update. System effect-state transitions use the F1 module-bound writer described below.
 
 Lists use sqlFilter, server pagination and batched mdt.filter; count and page share their predicate. The profile shows up to the latest 100 outstanding/uncertain sentences the viewer can read, with links to collect/review. Charge lists cap selection at 30 distinct current charges; warrants allow 1-720 hours. Warrant resolves serialize the reread, checked update and revision, so a losing resolve cannot create a false status revision. Expiry is logical in SQL; expired warrants cannot be served. Capability probes and push filters are silent.
 
@@ -59,7 +65,7 @@ Push `people.changed` contains an ID, silently filtered by person access. Dashbo
 
 ## Money, deduplication and jail
 
-ChargeForm generates one UUID per form instance and retains it on errors. Sentence and warrant requests require it. SQL migration 002 adds UNIQUE(request_actor,request_key) to both tables; same-actor retries return the persisted record and never repeat effects. Production FIFO serialization covers concurrent same-key submits and all payment/jail/review operations for one citizen. Keys do not expire. A different key is an intentionally different sentence.
+ChargeForm generates one UUID per form instance and retains it on errors. Sentence and warrant requests require it. SQL migration 002 adds UNIQUE(request_actor,request_key) to both tables. Same-actor retries return the persisted record and never repeat effects. Production FIFO serialization covers concurrent same-key submits and all payment/jail/review operations for one citizen. Keys do not expire. For report bookings, migration 004 also enforces one sentence per report and suspect across different officers and request keys.
 
 Fines and jail totals are computed from current legislation rows, with a separately authorised maximum 50 percent reduction. Client amounts and alternative citizenids are ignored. Legislation availability uses the facade's mdt.modules list and guarded queries.
 
@@ -67,9 +73,17 @@ A fine starts `outstanding`. Only an online qbx player with matching citizenid a
 
 Offline and short-funded fines remain outstanding on the profile. PlayerLoaded or `collectFine` (sentences.collect on the sentence) tries collection with the same claim. Charging/pending_review are NEVER automatically debited again. `reviewFine`, behind sentences.edit and the checked update path, requires a reason and an explicit paid_bank/waived decision after reviewing external evidence; it never debits the citizen. Confirming paid_bank also triggers a pending business deposit; waiving cancels a pending deposit. qbx money logs are logger/webhook output, not a durable SQL receipt table. Never mark a payment paid without verifying it.
 
-People settings store a fine destination in the DB. Default: **removed (no account)**. An optional blue_business job account is checked with its guarded Can(source,job,'bank.deposit') export at configuration time; only a manager may change it. Each new sentence snapshots its destination. After a successful debit, a separate destination_status claim guards blue_business:AddMoney. deposited confirms success; pending/depositing/pending_review are resolvable from the audited unsettled list if an external call or later write fails. Do not retry a destination deposit blindly: AddMoney is not idempotent. No money is silently redirected to another account after the sentence is created.
+Managers choose **Where fines go** in People settings. Each new sentence records the selected destination, including when the citizen is offline. Changing settings or starting a provider later cannot redirect the payment. This uses the existing destination column.
 
-xt-prison's on-disk qbx bridge exports SetJailTime(source,months); movement uses lib.callback.await('xt-prison:client:enterJail',source,months). Creation additionally checks sentences.jail before applying time. The adapter verifies source/citizen identity, claims manual_required -> applying, then runs the time/movement calls in a thread so the officer and per-citizen payment queue do not wait for movement. Successful time with uncertain movement is time_set (never replayed); applied_xt confirms movement. A new sentence adds its months to what is left. The time comes from `xt_prison`, never from the player's state bag. It is passed as the third argument, `SetJailTime(source,total,before)`: the prison answers false when the time changed in between (released, `/jail`, a minute served). Then the MDT reads again, three times at most, and falls back to manual_required. A total above 99999 is refused (`jail_limit`). System transitions push people.changed through a silent sentence-access filter.
+- **Remove money from circulation** is the default. An empty destination means no account receives the fine. Servers that relied on automatic city routing should select **City court collections** for new sentences.
+- **City court collections** stores `@city` and sends the paid fine through `blue_city:Collect` using the court split. Check the exact `MDT fine <sentence ID>` reference in the city ledger before resolving a deposit. Older blank receipts with an existing deposit attempt still use this route for review.
+- **Business account** stores a job name. The manager needs the business deposit permission for that account. Check its balance and statement before resolving a deposit.
+
+A separate claim guards the destination credit after a successful debit. A missing provider or uncertain outcome leaves the credit in **Unsettled deposits**. Confirm a completed credit, allow one retry only with evidence of a failed credit, or record a reason to cancel. These actions never debit the citizen again.
+
+Officers with `sentences.jail` can apply a term in person. The server uses `SetJailTime(source,total,before)` to add the months to the current term, up to 99999. It retries up to three times if the remaining time changed during the call. A refusal with unchanged time or the requested total requires review. A successful write followed by uncertain transport records `time_set` and cannot replay.
+
+If **Custody review needed** appears, check the prison record and document the outcome on the sentence receipt. Choose **Mark jail time set** if the term was applied. Choose **Allow retry** only if the prison confirms the term was never added. This enables a separate **Apply jail** action in person. Leave uncertain cases unresolved. Review decisions are audited. Expungement requires verified zero remaining time.
 
 
 ## Integrations
@@ -78,7 +92,7 @@ All calls to qbx_core, qbx_phone, blue_vin, qbx_properties, xt-prison and blue_b
 
 ## Custody and payment reconciliation
 
-For an interrupted jail handoff, check the custody provider before intervening. The jail reset requires a reason and records the time as set. It will never apply a second sentence. Only use separate staff tools if the provider confirms the original time was never set.
+For an interrupted jail handoff, check the custody provider before intervening. Mark time as set only after verifying it. For a failed application, allow a separate retry only when the provider confirms no time was added. Record the evidence and reason. Leave uncertain cases unresolved.
 
 If a deposit is uncertain, check its reference with the receiving account. Missing statements do not establish that a payment failed. Retry only with evidence of a failed credit. Review the saved receipt and record the reason for any manual resolution.
 

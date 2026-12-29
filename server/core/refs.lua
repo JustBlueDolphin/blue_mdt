@@ -2,6 +2,8 @@
 -- Everything is filtered by can(): a viewer without access gets { restricted = true } and no title.
 local records = require 'server.core.records'
 local access = require 'server.core.access'
+local policy = require 'server.core.policy'
+local validate = require 'server.core.validate'
 
 local refs = {}
 
@@ -113,41 +115,109 @@ function refs.resolve(a, list)
     return out
 end
 
----Documents that mention a record, filtered to the ones the viewer may open.
+-- Group the sources for I/O, retaining their original order for display. Several
+-- document fields on one record share an envelope and title, but not necessarily
+-- the permission to read that field.
+local function sourceBatch(a, docs, rows)
+    local groups, sources, seen = {}, {}, {}
+    for _, row in ipairs(rows) do
+        local doc, id = docs.type(row.doc_type), tostring(row.record_id)
+        local key = row.doc_type .. ':' .. id
+        if doc and not seen[key] then
+            seen[key] = true
+            local group = groups[doc.record] or { ids = {}, records = {} }
+            groups[doc.record] = group
+            if not group.records[id] then
+                group.ids[#group.ids + 1] = id
+                group.records[id] = {}
+            end
+            local source = { doc = doc, id = id }
+            sources[#sources + 1] = source
+            table.insert(group.records[id], source)
+        end
+    end
+
+    local stamp = policy.epoch
+    for name, group in pairs(groups) do
+        local envelopes, err = records.envelopes(name, group.ids)
+        if err then return nil, err end
+        group.envelopes = envelopes
+        local visible = {}
+        for _, id in ipairs(group.ids) do
+            local env, readable = envelopes[id], false
+            for _, source in ipairs(group.records[id]) do
+                if env and docs.canRead(a, source.doc, id, nil, env) then
+                    source.readable, readable = true, true
+                end
+            end
+            if readable then visible[#visible + 1] = id end
+        end
+        group.titles = records.info(name, visible)
+    end
+
+    -- A policy reload can invalidate all the envelopes at once. Refresh them in
+    -- batches before canRead would otherwise fall back to individual lookups.
+    if policy.epoch ~= stamp then
+        for name, group in pairs(groups) do
+            local envelopes, err = records.envelopes(name, group.ids)
+            if err then return nil, err end
+            group.envelopes = envelopes
+        end
+    end
+
+    local out = {}
+    for _, source in ipairs(sources) do
+        local doc, id = source.doc, source.id
+        local group = groups[doc.record]
+        local info, env = group.titles[id], group.envelopes[id]
+        -- Recheck both permissions after every title provider has finished.
+        if source.readable and info and env and docs.canRead(a, doc, id, { silent = true }, env) then
+            out[#out + 1] = { docType = doc.name, docLabel = doc.label, recordType = doc.record,
+                recordId = id, title = info.title, subtitle = info.subtitle }
+        end
+    end
+    return out
+end
+
+---One page of readable source documents. The mentions key is unique per target.
+---Only a returned source can become a client cursor, even across fully hidden batches.
 ---@param a MdtActor
 ---@param targetType string
 ---@param targetId string
 ---@param docs table the docs module (passed in to avoid a require cycle)
----@return { docType: string, recordType: string, recordId: string, title: string? }[]
-function refs.backlinks(a, targetType, targetId, docs)
-    local rows = MySQL.query.await('SELECT doc_type, record_id FROM blue_mdt_mentions WHERE target_type = ? AND target_id = ? LIMIT 200', { targetType, targetId }) or {}
-    local list, meta = {}, {}
-
-    for _, row in ipairs(rows) do
-        local doc = docs.type(row.doc_type)
-
-        if doc and docs.canRead(a, doc, row.record_id) then
-            list[#list + 1] = { type = doc.record, id = row.record_id }
-            meta[#meta + 1] = { docType = row.doc_type, docLabel = doc.label, recordType = doc.record, recordId = row.record_id }
-        end
+---@param after { docType: string, recordId: string }?
+---@return table[]?, table|string? continuation or error
+function refs.backlinks(a, targetType, targetId, docs, after)
+    if after ~= nil and (type(after) ~= 'table' or type(after.docType) ~= 'string'
+        or #after.docType > 48 or not after.docType:match('^[%w_]+%.[%w_]+$')
+        or type(after.recordId) ~= 'string' or not validate.id(after.recordId)) then
+        return nil, 'bad_request'
     end
 
-    local resolved = refs.resolve(a, list)
     local out = {}
-
-    for _, item in ipairs(meta) do
-        local entry = resolved[item.recordType .. ':' .. item.recordId]
-
-        -- Recheck each source document after resolve's SQL awaits.
-        local doc = docs.type(item.docType)
-        if entry and not entry.restricted and not entry.missing and doc and docs.canRead(a, doc, item.recordId, { silent = true }) then
-            item.title = entry.title
-            item.subtitle = entry.subtitle
-            out[#out + 1] = item
+    while true do
+        local sql = 'SELECT doc_type, record_id FROM blue_mdt_mentions WHERE target_type = ? AND target_id = ?'
+        local params = { targetType, targetId }
+        if after then
+            sql = sql .. ' AND (doc_type > ? OR (doc_type = ? AND record_id > ?))'
+            params[3], params[4], params[5] = after.docType, after.docType, after.recordId
         end
+        params[#params + 1] = MAX_RESOLVE
+        local rows = MySQL.query.await(sql .. ' ORDER BY doc_type, record_id LIMIT ?', params)
+        if not rows then return nil, 'server_error' end
+        local links, err = sourceBatch(a, docs, rows)
+        if not links then return nil, err end
+        for _, link in ipairs(links) do
+            if #out == MAX_RESOLVE then
+                local last = out[#out]
+                return out, { docType = last.docType, recordId = last.recordId }
+            end
+            out[#out + 1] = link
+        end
+        if #rows < MAX_RESOLVE then return out end
+        local last = rows[#rows]
+        after = { docType = last.doc_type, recordId = last.record_id }
     end
-
-    return out
 end
 
 return refs

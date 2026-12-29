@@ -29,6 +29,7 @@ local function target(id) return { type = 'report', id = id } end
 local function load(id)
     return MySQL.single.await([[SELECT id, number, title, kind, status, location, author, author_name AS authorName,
         dispatch_id AS callId, dispatch_code AS callCode, vehicle_plate AS vehiclePlate, vehicle_model AS vehicleModel,
+        vehicle_record AS vehicleRecord, list_version AS listVersion,
         UNIX_TIMESTAMP(occurred_at) AS occurred, UNIX_TIMESTAMP(submitted_at) AS submitted, reviewed_by AS reviewedBy,
         reviewed_by_name AS reviewedByName, UNIX_TIMESTAMP(reviewed_at) AS reviewed, review_note AS reviewNote,
         UNIX_TIMESTAMP(created_at) AS created, UNIX_TIMESTAMP(updated_at) AS updated
@@ -55,6 +56,16 @@ end
 local function deletable(row)
     if row.direct then return row.status == 'draft' end
     return row.status ~= 'approved'
+end
+
+local function linkedWarrant(id)
+    return mdt.loaded('people') and MySQL.scalar.await('SELECT 1 FROM blue_mdt_people_warrants WHERE report_id = ? LIMIT 1', { id })
+end
+
+-- Both editors submit complete lists. Removing a suspect also removes their
+-- charges, so they must share one revision inside the report lock.
+local function bumpLists(id)
+    return { query = 'UPDATE blue_mdt_reports SET list_version = list_version + 1 WHERE id = ?', values = { id } }
 end
 
 ---The checked update of report content. After the last preparatory await, under the record lock, it rereads
@@ -218,6 +229,16 @@ mdt.callback('records.reports.get', { read = true, perm = 'reports.view' }, func
     row.cases = common.visible(a, 'cases.view', 'case', MySQL.query.await([[SELECT c.id, c.number, c.title, c.status
         FROM blue_mdt_cases_reports l JOIN blue_mdt_cases c ON c.id = l.case_id WHERE l.report_id = ? ORDER BY c.number LIMIT 50]], { id }) or {})
 
+    local hasWarrant = deletable(row) and linkedWarrant(id)
+    -- A known but unreadable registration must never turn into a plate lookup.
+    if not mdt.can(a, 'vehicle.view', nil, { silent = true }) then
+        row.vehiclePlate, row.vehicleModel, row.vehicleRecord = nil, nil, nil
+    elseif row.vehicleRecord then
+        local vin = row.vehicleRecord:match('^v:(%w+)$')
+        if not vin or not registration(vin) or not mdt.can(a, 'vehicle.view', { type = 'vehicle', id = row.vehicleRecord }, { silent = true }) then
+            row.vehicleRecord, row.vehicleWithheld = nil, true
+        end
+    end
     -- The queries awaited: the report may have been sealed meanwhile.
     local env = mdt.records.envelope('report', id)
     if not env or not mdt.can(a, 'reports.view', env, { silent = true }) then return nil, 'restricted' end
@@ -236,7 +257,7 @@ mdt.callback('records.reports.get', { read = true, perm = 'reports.view' }, func
         approve = approver and row.status == 'submitted' and row.author ~= a.citizenid,
         ['return'] = approver and row.status == 'submitted',
         reopen = approver and row.status == 'approved',
-        delete = deletable(row) and (mdt.can(a, 'reports.delete', env, silent)),
+        delete = deletable(row) and not hasWarrant and (mdt.can(a, 'reports.delete', env, silent)),
         tags = common.canTag(a, 'reports', env),
     }
     row.author = nil
@@ -295,10 +316,10 @@ mdt.callback('records.reports.create', { perm = 'reports.create' }, function(a, 
     end
     local statements = {
         { query = [[INSERT INTO blue_mdt_reports (id, title, kind, location, occurred_at, author, author_name,
-            dispatch_id, dispatch_code, vehicle_plate, vehicle_model)
-            VALUES (?, ?, ?, NULLIF(?, ''), FROM_UNIXTIME(NULLIF(?, 0)), ?, ?, NULLIF(?,0), NULLIF(?,''), NULLIF(?,''), NULLIF(?,''))]],
+            dispatch_id, dispatch_code, vehicle_plate, vehicle_model, vehicle_record)
+            VALUES (?, ?, ?, NULLIF(?, ''), FROM_UNIXTIME(NULLIF(?, 0)), ?, ?, NULLIF(?,0), NULLIF(?,''), NULLIF(?,''), NULLIF(?,''), NULLIF(?,''))]],
             values = { id, title, kind, location, occurred, a.citizenid, a.name or '', sourceCall.id or 0,
-                sourceCall.code or '', sourceCall.plate or '', sourceCall.model or '' } },
+                sourceCall.code or '', sourceCall.plate or '', sourceCall.model or '', subject and subject.type == 'vehicle' and subject.id or '' } },
         { query = "INSERT INTO blue_mdt_reports_people (report_id, citizenid, role, sort) VALUES (?, ?, 'officer', 0)", values = { id, a.citizenid } },
     }
     if role then
@@ -393,6 +414,7 @@ mdt.callback('records.reports.people', { perm = 'reports.edit', maxBytes = 8192 
         local ok, why = editable(a, row)
         if not ok then return nil, why end
 
+        if data.listVersion == nil or data.listVersion ~= row.listVersion then return nil, 'report_conflict' end
         -- Never trust client citizenids: civilians must be characters, officers MDT members.
         local real = common.existing(civilians)
         local members, err = common.members(officers)
@@ -421,6 +443,7 @@ mdt.callback('records.reports.people', { perm = 'reports.edit', maxBytes = 8192 
             statements[#statements + 1] = { query = 'DELETE FROM blue_mdt_reports_charges WHERE report_id = ?', values = { row.id } }
         end
 
+        statements[#statements + 1] = bumpLists(row.id)
         -- Naming civilians needs people.view: rechecked on the live actor together with the content guard.
         local saved, failure = saveContent(a, row.id, statements, function(live)
             for _, cid in ipairs(civilians) do
@@ -453,6 +476,7 @@ mdt.callback('records.reports.charges', { perm = 'reports.edit', maxBytes = 1200
         local ok, why = editable(a, row)
         if not ok then return nil, why end
 
+        if data.listVersion == nil or data.listVersion ~= row.listVersion then return nil, 'report_conflict' end
         local suspects = {}
         for _, p in ipairs(peopleOf(row.id)) do if p.role == 'suspect' then suspects[p.citizenid] = true end end
         local existing = {}
@@ -519,6 +543,7 @@ mdt.callback('records.reports.charges', { perm = 'reports.edit', maxBytes = 1200
         table.sort(before)
         table.sort(after)
 
+        statements[#statements + 1] = bumpLists(row.id)
         local saved, failure = saveContent(a, row.id, statements)
         if not saved then return nil, failure end
 
@@ -617,6 +642,8 @@ mdt.callback('records.reports.delete', { perm = 'reports.delete' }, function(a, 
     return write(a, data, function(row)
         -- Published police reports must be marked as drafts. Approved reports require reopening.
         if not deletable(row) then return nil, 'report_locked' end
+        if not mdt.can(a, 'reports.delete', target(row.id)) then return nil, 'no_permission' end
+        if linkedWarrant(row.id) then return nil, 'report_in_use' end
         local pushDeleted = common.deleting('report', row.id, 'reports.view')
 
         local ok, err = mdt.records.delete(a, 'report', row.id, {

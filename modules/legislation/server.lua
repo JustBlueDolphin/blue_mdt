@@ -102,6 +102,7 @@ local function cleanVoters(input)
         local role = validate.int(input.role, 1)
         return { mode = 'role', role = role and mdt.directory.role(role) and role or nil }
     end
+    if type(input.people) == 'table' and #input.people > MAX_VOTERS then return nil end
     return { mode = 'people', people = validate.list(input.people, MAX_VOTERS, validate.citizenid) }
 end
 
@@ -123,7 +124,7 @@ local function codesOf(charges)
     return out
 end
 
-local BILL_FIELDS <const> = [[id, title, kind, law_id, status, charges, voters, quorum, majority, vote_hours, electorate, vote_html,
+local BILL_FIELDS <const> = [[id, title, kind, law_id, status, draft_revision, charges, voters, quorum, majority, vote_hours, electorate, vote_html,
     UNIX_TIMESTAMP(vote_opened_at) AS openedAt, UNIX_TIMESTAMP(vote_deadline) AS deadline, result, UNIX_TIMESTAMP(decided_at) AS decidedAt,
     law_version, origin, return_reason, created_by, created_name, UNIX_TIMESTAMP(created_at) AS createdAt, UNIX_TIMESTAMP(updated_at) AS updatedAt]]
 

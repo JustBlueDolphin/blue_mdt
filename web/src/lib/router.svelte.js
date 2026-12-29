@@ -67,7 +67,10 @@ export function open(page, params = {}) {
         router.tabs.splice(Math.max(at + 1, pinnedCount()), 0, { key, page, params, title: titleOf(page, params) })
     }
     router.lists = router.lists.filter(t => t.key !== key)
-    if (intent) router.tabs.find(t => t.key === key).intent = intent
+    const tab = router.tabs.find(t => t.key === key)
+    if (intent) tab.intent = intent
+    // A new link to the same tab may target a different local selection.
+    tab.openSequence = (tab.openSequence ?? 0) + 1
     activate(key)
     return true
 }
@@ -87,6 +90,14 @@ export function beforeClose(key, guard) {
     return () => { if (tab.beforeClose === guard) delete tab.beforeClose }
 }
 
+// Closing the tablet unmounts background tabs and parked lists as well.
+export async function canExit() {
+    for (const tab of [...router.tabs, ...router.lists]) {
+        if (tab.beforeClose && !await tab.beforeClose()) return false
+    }
+    return true
+}
+
 export function reference(tab) {
     const def = session.recordTypes.find(t => t.route?.page === tab.page && tab.params?.[t.route.param] != null)
     return def && { type: def.name, id: String(tab.params[def.route.param]) }
@@ -96,7 +107,7 @@ export function reference(tab) {
 let back = [], forward = [], generation
 
 function resetVisits() {
-    generation = session.generation
+    generation = session.identity
     back = []
     forward = []
 }
@@ -116,7 +127,7 @@ function show(tab) {
 export function activate(key) {
     const tab = router.tabs.find(t => t.key === key)
     if (!tab) return
-    if (generation !== session.generation) resetVisits()
+    if (generation !== session.identity) resetVisits()
     if (key !== router.active) {
         if (router.active) back.push(router.active)
         if (back.length > 100) back.shift()
@@ -126,7 +137,7 @@ export function activate(key) {
 }
 
 export function navigate(step) {
-    if (generation !== session.generation) return resetVisits()
+    if (generation !== session.identity) return resetVisits()
     const from = step < 0 ? back : forward
     const to = step < 0 ? forward : back
     while (from.length) {

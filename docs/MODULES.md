@@ -501,7 +501,10 @@ mdt.doc('report.body', { label = 'Report', record = 'report', view = 'reports.vi
   Edits are never dropped: a full server (`memory_limit`/`too_large`) parks them with a notice and resends
   them later; a refused merge or a forced close keeps them as a draft that the next editor of that document
   offers to restore (reconciled onto the current document under the new session's own client ID).
-  Drafts belong to the character and mode that wrote them. Leaving (tab close, unmount, MDT close) waits
+  Drafts belong to the character and mode that wrote them. If earlier edits are missing, Restore keeps
+  the original journal intact. Retry after the missing edits sync. Before a workflow locks editable text,
+  call `saveEditor(tab.key, docType, id)` with the mounted editor. A folded or unresolved draft blocks the action.
+  Leaving (tab close, unmount, MDT close) waits
   at most two seconds; after that the unsent edits become a draft and retries stop.
   If the page itself hangs, the client's watchdog frees the mouse after three seconds.
   Candidate schema validation and room/memory quotas run server-side. Init/save/close serialize per room;

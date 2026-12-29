@@ -64,6 +64,8 @@ const ERRORS = {
     no_vehicle_ahead: 'No vehicle within 15 metres in front of you.',
     bad_title: 'Give it a title.',
     bad_status: 'That step does not fit the current status.',
+    report_conflict: 'Another officer changed the people or charges. Your change was not saved. Check the updated lists before retrying.',
+    report_in_use: 'This report is linked to a warrant and must be kept.',
     report_locked: 'Locked: a submitted report changes only after it is returned, an approved one after it is reopened.',
     own_report: 'Someone else has to approve your report.',
     penal_code_unavailable: 'The penal code is not available on this server.',
@@ -90,26 +92,26 @@ export function stopOpened(id) {
 }
 export async function trafficStop() {
     if (stopping) return
-    const generation = session.generation
+    const generation = session.identity
     stopping = true
     try {
         let id = pendingStop?.generation === generation ? pendingStop.id : null
         if (!id) {
             const here = can('reports.view') ? await call('records.here').catch(() => null) : null
-            if (generation !== session.generation) return
+            if (generation !== session.identity) return
             const created = await call('records.reports.create', { title: 'Traffic stop', kind: 'traffic', location: here?.location ?? '', occurred: Math.floor(Date.now() / 1000) })
-            if (generation !== session.generation) return
+            if (generation !== session.identity) return
             id = created.id
             if (can('vehicle.view') && can('reports.edit')) await call('records.reports.front', { id }).catch(() => {}) // can retry from the report
         }
-        if (generation !== session.generation) return
+        if (generation !== session.identity) return
         if (open('report', { id })) pendingStop = null
         else if (can('reports.view')) {
             pendingStop = { id, generation }
             toast('Draft saved. Close a tab and press Traffic stop again to open it.')
         } else toast('Traffic stop saved. You need report access to open it.')
     } catch (err) {
-        if (generation === session.generation) toast(recordError(err) ?? errorText(err), 'error')
+        if (generation === session.identity) toast(recordError(err) ?? errorText(err), 'error')
     } finally { stopping = false }
 }
 

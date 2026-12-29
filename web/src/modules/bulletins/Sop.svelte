@@ -4,6 +4,7 @@
     import { Button } from '$kit'
     import Toggle from '$lib/components/Toggle.svelte'
     import { call, onPush } from '$lib/api.js'
+    import { saveEditor } from '$lib/editorLifecycle.js'
     import { ago, dateTime } from '$lib/format.js'
     import { readingReceipt } from './seen.js'
     import { close, open, setTitle } from '$lib/router.svelte.js'
@@ -27,7 +28,6 @@
     import { explain, labelOf, loadSopMeta } from './common.js'
 
     const loadEditor = () => import('$lib/components/editor/Editor.svelte')
-    const loadSession = () => import('$lib/components/editor/session.svelte.js')
 
     let { params = {}, tab } = $props()
 
@@ -180,35 +180,26 @@
         }
     }
 
-    // Sends the edits this client has not delivered yet, when the draft is open here. The server saves every
-    // open draft room before it releases; this makes sure the last keystrokes reached the room first.
-    async function flushDraft() {
-        if (view !== 'draft') return
-        try {
-            const { openSession } = await loadSession()
-            const { session: doc, release: letGo } = openSession('sop.body', sop.id, `${tab.key}:release`)
-            try {
-                await doc.flush()
-            } finally {
-                letGo()
-            }
-        } catch {
-            // The release still goes ahead with what the room holds.
-        }
-    }
-
     async function release() {
+        if (busy || !releasing) return
+        const { id, expectedVersion, note } = releasing
         busy = true
         try {
-            const note = releasing.note.trim()
-            await flushDraft()
-            const { version } = await call('bulletins.sops.release', { id: sop.id, note })
+            await saveEditor(tab.key, 'sop.body', id)
+            if (sop?.id !== id || sop.version !== expectedVersion || view !== 'draft' || !sop.can.release) {
+                throw { code: 'version_changed' }
+            }
+            const { version } = await call('bulletins.sops.release', { id, expectedVersion, note: note.trim() })
             releasing = null
             toast(`Version ${version} released`, 'success')
             view = 'current'
             await load()
         } catch (err) {
             toast(explain(err), 'error')
+            if (err?.code === 'version_changed') {
+                releasing = null
+                await load()
+            }
         } finally {
             busy = false
         }
@@ -280,8 +271,8 @@
             </div>
             <div class="flex flex-wrap gap-2">
                 {#if sop.can.delete}<Button variant="danger" disabled={busy} onclick={remove}><Icon name="trash" size={16} /> Delete</Button>{/if}
-                {#if sop.can.release}
-                    <Button variant={view === 'draft' ? 'filled' : 'subtle'} disabled={busy} onclick={() => (releasing = { note: '' })}>Release version {sop.version + 1}</Button>
+                {#if sop.can.release && view === 'draft'}
+                    <Button disabled={busy} onclick={() => (releasing = { id: sop.id, expectedVersion: sop.version, note: '' })}>Release version {sop.version + 1}</Button>
                 {/if}
                 {#if view === 'current' && sop.version > 0 && sop.requireAck && !sop.acknowledgedAt}
                     <Button disabled={busy || shown?.version !== sop.version} onclick={acknowledge}><Icon name="check" size={16} /> I have read version {sop.version}</Button>
@@ -409,11 +400,11 @@
 </div>
 
 {#if releasing}
-    <Modal title="Release version {sop.version + 1}" width={520} onclose={() => (releasing = null)}>
-        <p class="text-sm text-muted">The current draft will become version {sop.version + 1}.{sop.requireAck ? ' Every member must acknowledge this version. Online members who can read it will be notified.' : ''}</p>
-        <TextArea label="Release note" bind:value={releasing.note} maxlength={255} rows={3} placeholder="What changed?" />
+    <Modal title="Release version {releasing.expectedVersion + 1}" width={520} onclose={() => !busy && (releasing = null)}>
+        <p class="text-sm text-muted">The current draft will become version {releasing.expectedVersion + 1}.{sop.requireAck ? ' Every member must acknowledge this version. Online members who can read it will be notified.' : ''}</p>
+        <TextArea label="Release note" bind:value={releasing.note} disabled={busy} maxlength={255} rows={3} placeholder="What changed?" />
         {#snippet footer()}
-            <Button variant="subtle" onclick={() => (releasing = null)}>Cancel</Button>
+            <Button variant="subtle" disabled={busy} onclick={() => (releasing = null)}>Cancel</Button>
             <Button disabled={busy} onclick={release}>Release</Button>
         {/snippet}
     </Modal>

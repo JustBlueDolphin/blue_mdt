@@ -18,6 +18,7 @@ Use **Sharing** to review read access by record type, **Tags** to maintain tags 
 
 - Only a super-admin can switch **Automatic base role** on or off. A department can have one such role. It cannot be an administrator role. To move it, turn it off on the current role first. Review direct grants before enabling it for all qualifying employees.
 - New assignments require a qualifying department job. The server records the employee’s matching jobs at assignment time. The role applies only while the active job is listed and still qualifies. A later hire into another job does not extend the assignment.
+- Assigning an active role again shows **No changes made** and lists the covered and uncovered jobs, even when the assignment is on another page. Choose **Close** to keep the existing scope. **Review extension** lists the additional qualifying jobs before you confirm. Existing inactive jobs stay listed until removed. Reissuing a fully inactive grant replaces its scope with the current qualifying jobs.
 - **Advanced → Delegation priority** protects role administration. Managers can change and assign roles below their own priority. Increasing priority adds no permissions. Give specialist roles their own direct grants.
 
 ### Upgrading existing departments
@@ -35,7 +36,7 @@ Other services should remove individual grants before ending a job. For Qbox bui
 - **Deny wins.** A denial on any applicable role overrides allowances from other roles, **Everyone** and department administrator access. Role priority never passes a grant or denial to another role.
 - **Delegation limits.** Managers may change only rights they hold in that department. The server checks each affected employee for each possible active job. Removing a denial may restore a permission, so the same check applies to revocations (`not_held`).
 - **Protected roles.** A manager cannot create, edit, delete, assign or revoke a role at or above their own delegation priority (`above_rank`).
-- **Recovery.** The server rejects changes that would remove the last administrator able to use both `management.view` and `permissions.manage` (`last_admin`). It checks the affected employees’ other departments as well.
+- **Recovery.** The server rejects changes that would remove the last administrator able to use both `management.view` and `permissions.manage` (`last_admin`). It checks the affected employees’ other departments as well. During first setup, a super-admin can grant Management access to a viewer even if the department has no administrator yet. The review warns when no administrator role can use both permissions.
 - **Super-admins** have the ACE or character ID specified in `config/server.lua`. The stock configuration uses `ace = 'blue_mdt.admin'` and lists no character IDs. Super-admins can read sealed records. They are still held to the last-administrator rule.
   - Only super-admins create or delete departments, change department types or choose the automatic base role. After linking a job, explicitly assign **Command** to an eligible employee who should manage that department.
   - Only super-admins move a job that another department already maps.
@@ -84,6 +85,7 @@ These permissions have no initial direct grants. Department administrators recei
 | `management.role.delete {id}` | Delete a role |
 | `management.members {department, page, perPage}` | Page through individual assignments and their stored job scopes |
 | `management.members.grant` / `management.members.revoke` `{role, citizenid}` | Grant for current qualifying jobs or revoke the assignment. On revoke, `revokeJob` limits removal to one existing job. `expectedJobs` checks the stored list, or `false` for an unrestricted grant. |
+| `management.members.grant` result and extension | Returns `{changed, jobs, qualifyingJobs, admin}`. The stored `jobs` value is `false` for an unrestricted grant. After review, send the returned lists as `expectedJobs` and `extendJobs` respectively, and `admin` as `expectedAdmin`. The server rejects changed coverage or eligibility as `stale`. |
 | `management.members.save {department, citizenid, changes}` | Save a roster’s individual role changes together after checking employment and permissions |
 | `management.matrix {department}` | Role rules, Everyone, categories, editing rights, current revision and change limit |
 | `management.matrix.save {department, perms:[name], changes:[[permIndex, role, code]], commit}` | One triple per cell. 0 clears the rule, 1 allows and 2 denies. Up to 4,000 cells, 512 permissions and 112 KB per transaction. |
@@ -123,7 +125,9 @@ Reads retry once after a session change. For writes, the server’s commitment m
 
 **Categories** lets department administrators with `permissions.manage` limit reports, SOPs and bulletins owned by that department. Choose a category and set **Hidden**, **View only** or **View and edit**. A role exception replaces the category default. If several assigned roles have exceptions, the most restrictive one wins. Department administrators retain their category access. An editable category cannot grant a missing action, expand sharing or open a sealed record.
 
-`management.matrix` returns the current revision, Everyone grants, category limits and editing authority. `management.rules.save` takes the department, revision, commit token and either the changed Everyone grants or one category with its role exceptions. It checks the caller again, audits the change and updates active sessions. Review any newer saved version before retrying a stale edit.
+An administrator role’s earlier category exceptions stay on file. They appear in the category editor and review for reference and apply again if that role loses administrator access.
+
+`management.matrix` returns the current revision, Everyone grants, category limits and editing authority. `management.rules.save` takes the department, revision, commit token and either the changed Everyone grants or one category with its non-administrator role exceptions. The server preserves administrator exceptions, checks the caller again, audits the change and updates active sessions. Review any newer saved version before retrying a stale edit.
 
 ## Policy changes and recovery
 

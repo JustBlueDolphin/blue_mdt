@@ -170,7 +170,7 @@
                         {#snippet actions(p)}
                             {@const row = party(p)}
                             {#if row}
-                                <SentenceAction person={row} docId={hearing.docId} />
+                                <SentenceAction person={row} hearingId={hearing.id} />
                                 {#if editing}
                                     <div data-no-draft>
                                         <select class="h-9 rounded-md bg-well px-2 text-sm" disabled={busy} aria-label="Attendance of {row.name ?? row.citizenid}"

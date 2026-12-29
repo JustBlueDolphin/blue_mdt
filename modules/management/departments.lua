@@ -60,6 +60,22 @@ return function(shared)
         }
     end
 
+    local function installedTables(names)
+        local rows = MySQL.query.await([[SELECT TABLE_NAME AS name FROM information_schema.TABLES
+            WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN (?)]], { names })
+        local found = {}
+        for _, row in ipairs(rows) do found[row.name:lower()] = true end
+        return found
+    end
+
+    -- PD can be disabled after an override was saved. Check the installed table
+    -- even then. Job managers only need the affected levels, never amounts.
+    local function payOverrides()
+        if not installedTables({ 'blue_mdt_pd_pay' }).blue_mdt_pd_pay then return {} end
+        return MySQL.query.await([[SELECT department_id, job, grade_level FROM blue_mdt_pd_pay
+            WHERE enabled = 1 ORDER BY job, grade_level]])
+    end
+
     mdt.callback('management.overview', { read = true, perm = 'management.view' }, function(a)
         local out = {}
         for _, id in ipairs(viewable(a)) do
@@ -72,7 +88,19 @@ return function(shared)
         for kind in pairs(TYPES) do types[#types + 1] = kind end
         table.sort(types)
 
-        return { departments = out, superadmin = a.superadmin, jobs = qbxJobs(), types = types, tagsEditable = admin.tags ~= nil and admin.tags.reload ~= nil }
+        local editable, overrides = {}, {}
+        for _, dept in ipairs(out) do
+            if dept.can.jobs or a.superadmin then editable[dept.id] = true end
+        end
+        if next(editable) then
+            for _, row in ipairs(payOverrides()) do
+                if editable[row.department_id] then
+                    overrides[#overrides + 1] = { department = row.department_id, job = row.job, level = row.grade_level }
+                end
+            end
+        end
+        return { departments = out, superadmin = a.superadmin, jobs = qbxJobs(), types = types,
+            payOverrides = overrides, tagsEditable = admin.tags ~= nil and admin.tags.reload ~= nil }
     end)
 
     ---Validated department fields from the payload. Missing fields stay nil (keep the current value).
@@ -186,14 +214,6 @@ return function(shared)
         end)
     end
 
-    local function installedTables(names)
-        local rows = MySQL.query.await([[SELECT TABLE_NAME AS name FROM information_schema.TABLES
-            WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN (?)]], { names })
-        local found = {}
-        for _, row in ipairs(rows) do found[row.name:lower()] = true end
-        return found
-    end
-
     local function updateDepartment(a, data, id, fields)
         return locked(function()
             if not may(a, 'departments.manage', id) then return nil, 'no_permission' end
@@ -202,6 +222,11 @@ return function(shared)
             if not dept then return nil, 'not_found' end
             if fields.type and fields.type ~= dept.type then
                 if not a.superadmin then return nil, 'no_permission' end
+                if dept.type == 'police' then
+                    for _, row in ipairs(payOverrides()) do
+                        if row.department_id == id then return nil, 'pay_overrides' end
+                    end
+                end
                 -- Do not strand staff or applicants. An older misconfiguration can still be
                 -- corrected when the forms belong to the type we are restoring.
                 if installedTables({ 'blue_mdt_application_forms' }).blue_mdt_application_forms
@@ -395,6 +420,19 @@ return function(shared)
 
             local changes = mdt.audit.diff({ jobs = dept.jobs }, { jobs = wanted })
             if not changes then return { statements = {}, action = 'management.department.jobs', summary = 'Jobs unchanged' } end
+
+            -- This runs under the same management lock as pd.pay and restore.
+            -- A second mapping makes a job shared even if its minimum is high.
+            for _, row in ipairs(payOverrides()) do
+                local before, minimum = dept.jobs[row.job], wanted[row.job]
+                if row.department_id == id then
+                    if before and (not minimum or (minimum > before and minimum > row.grade_level)) then
+                        return nil, 'pay_overrides'
+                    end
+                elseif not before and minimum then
+                    return nil, 'pay_overrides'
+                end
+            end
 
             after.jobs = wanted
             local statements = { { query = 'DELETE FROM blue_mdt_department_jobs WHERE department_id = ?', values = { id } } }

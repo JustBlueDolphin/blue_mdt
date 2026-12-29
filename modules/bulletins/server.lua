@@ -556,7 +556,8 @@ end
 
 mdt.callback('bulletins.sops.release', { perm = 'sops.release' }, function(a, data)
     local id = validate.id(data.id)
-    if not id then return nil, 'bad_request' end
+    local expected = validate.int(data.expectedVersion, 0)
+    if not id or not expected then return nil, 'bad_request' end
     local note = data.note == nil and '' or validate.text(data.note, 255, true)
     if not note then return nil, 'bad_request' end
     local target = { type = 'sop', id = id }
@@ -568,6 +569,7 @@ mdt.callback('bulletins.sops.release', { perm = 'sops.release' }, function(a, da
     local result, failure = mdt.docs.lock('sop', id, function()
         local row = readSop(id)
         if not row then return nil, 'not_found' end
+        if row.version ~= expected then return nil, 'version_changed' end
 
         local html = mdt.docs.html(a, 'sop.body', id) or ''
         if html == '' then return nil, 'empty_sop' end

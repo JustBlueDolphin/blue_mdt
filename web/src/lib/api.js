@@ -33,7 +33,7 @@ const MESSAGES = {
     server_error: 'Something went wrong on the server.',
     notice_required: 'Read and acknowledge the required notice to continue.',
     notice_unavailable: 'Required notices could not be checked. Try again or close the MDT.',
-    no_response: 'The server did not answer.',
+    no_response: 'No response. Check the record before repeating a change.',
     stale: 'Someone else changed this meanwhile. Reload and try again.',
     busy: 'Someone else is working on this right now. Try again in a moment.',
     integration_unavailable: 'The service behind this is not running. Try again later.',
@@ -63,7 +63,17 @@ export const errorText = (err) => (err instanceof MdtError ? err.message : (MESS
  */
 export async function call(name, data = {}) {
     const confirmed = beforeWrite(name, data)
-    const res = await fetchNui('call', { name, data })
+    let timer, res
+    try {
+        res = await Promise.race([
+            fetchNui('call', { name, data }),
+            new Promise((_, reject) => {
+                timer = setTimeout(() => reject(new MdtError('no_response')), 90000)
+            }),
+        ])
+    } catch {
+        throw new MdtError('no_response')
+    } finally { clearTimeout(timer) }
     if (!res) throw new MdtError('no_response')
     if (!res.ok) {
         if (!name.startsWith('bulletins.notices.') && (res.error === 'notice_required' || res.error === 'notice_unavailable')) {

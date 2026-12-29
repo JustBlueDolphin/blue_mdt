@@ -8,7 +8,7 @@
     import SaveState from '$lib/components/SaveState.svelte'
     import { can, session } from '$lib/session.svelte.js'
     import { confirm, toast } from '$lib/ui.svelte.js'
-    import { flushEditors, saveEditor } from '$lib/editorLifecycle.js'
+    import { saveEditor } from '$lib/editorLifecycle.js'
     import Location from './Location.svelte'
     import VehicleCheck from './VehicleCheck.svelte'
     import CourtLinks from '../courts/CourtLinks.svelte'
@@ -106,7 +106,7 @@
     async function addCar() {
         if (checkingCar || !report?.can.edit) return
         const { id, vehiclePlate } = report
-        const generation = session.generation
+        const generation = session.identity
         checkingCar = true
         try {
             if (vehiclePlate && !await confirm({
@@ -114,7 +114,7 @@
                 body: `This replaces ${vehiclePlate} with the plate of the car in front of you. The report can hold one vehicle.`,
                 confirm: 'Replace vehicle',
             })) return
-            if (generation !== session.generation || id !== report?.id || !report.can.edit || vehiclePlate !== report.vehiclePlate) return
+            if (generation !== session.identity || id !== report?.id || !report.can.edit || vehiclePlate !== report.vehiclePlate) return
             await step('records.reports.front')
         } finally { checkingCar = false }
     }
@@ -125,8 +125,8 @@
             (!target || (target === 'published' ? report.can.publish : report.can.draft))
         if (saveBlocked || !allowed()) return
         const { id, status } = report
-        const generation = session.generation
-        const current = () => !error && generation === session.generation && id === report?.id && id === params.id
+        const generation = session.identity
+        const current = () => !error && generation === session.identity && id === report?.id && id === params.id
         savingReport = target ?? 'save'
         try {
             if (!await details.save() || !current()) return
@@ -159,10 +159,10 @@
         processing = true
         try {
             if (!await details.save()) return
-            await flushEditors(tab.key)
+            await saveEditor(tab.key, 'report.body', report.id)
             if (await step('records.reports.submit')) toast('Submitted for approval', 'success')
         } catch {
-            toast('Wait for the narrative to finish saving before submitting.', 'error')
+            toast('Open Narrative and resolve any unsent edits before submitting.', 'error')
         } finally { processing = false }
     }
 
@@ -287,7 +287,7 @@
                 </Card>
 
                 <Card title="People" count={report.people.length} open={report.can.edit || report.people.length > 0}>
-                    <PeopleEditor id={report.id} people={report.people} bind:saving={savingPeople} canEdit={report.can.edit} onsaved={load} />
+                    <PeopleEditor id={report.id} listVersion={report.listVersion} people={report.people} bind:saving={savingPeople} canEdit={report.can.edit && !savingCharges} onsaved={load} />
                 </Card>
 
                 {#if report.callId || report.vehiclePlate || canAddCar}
@@ -303,7 +303,7 @@
                             </button>
                         {/if}
                         {#if report.vehiclePlate}
-                            <VehicleCheck plate={report.vehiclePlate} model={report.vehicleModel} />
+                            <VehicleCheck plate={report.vehiclePlate} model={report.vehicleModel} vehicleId={report.vehicleRecord} withheld={report.vehicleWithheld} />
                         {:else if !report.callId}
                             <p class="text-sm text-dim">No vehicle added. Stand behind it and press Add car in front.</p>
                         {/if}
@@ -326,7 +326,7 @@
 
             <div>
                 <Card title="Charges" count={report.charges.length} open={report.can.edit || report.charges.length > 0}>
-                    <ChargesEditor id={report.id} bookings={report.bookings} {suspects} charges={report.charges} bind:saving={savingCharges} canEdit={report.can.edit} penalCode={report.penalCode} onsaved={load} />
+                    <ChargesEditor id={report.id} listVersion={report.listVersion} bookings={report.bookings} {suspects} charges={report.charges} bind:saving={savingCharges} canEdit={report.can.edit && !savingPeople} penalCode={report.penalCode} onsaved={load} />
                 </Card>
 
                 <Card title="Evidence" count={report.evidence.length} open={report.can.edit || report.evidence.length > 0}>

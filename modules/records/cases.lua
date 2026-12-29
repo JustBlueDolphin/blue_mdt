@@ -119,22 +119,29 @@ mdt.callback('records.cases.get', { read = true, perm = 'cases.view' }, function
 
     local row = load(id)
     if not row then return nil, 'not_found' end
+    local filing = validate.bool(data.filing)
     row.officers = officersOf(id)
-    row.attachments = attachmentsOf(id)
+    if not filing then row.attachments = attachmentsOf(id) end
     row.reports = common.visible(a, 'reports.view', 'report', MySQL.query.await([[SELECT x.id, x.number, x.title, x.status, x.kind, UNIX_TIMESTAMP(x.created_at) AS created
         FROM blue_mdt_cases_reports l JOIN blue_mdt_reports x ON x.id = l.report_id WHERE l.case_id = ? ORDER BY x.number DESC LIMIT ?]], { id, MAX_REPORTS }) or {})
     row.evidence = common.visible(a, 'evidence.view', 'evidence', MySQL.query.await([[SELECT e.id, e.number, e.title, e.kind, e.status
         FROM blue_mdt_evidence_links l JOIN blue_mdt_evidence e ON e.id = l.evidence_id
         WHERE l.record_type = 'case' AND l.record_id = ? ORDER BY e.number LIMIT 100]], { id }) or {})
 
-    -- Who is on the reports this viewer may read, officers aside: the page lists them and a court file starts with them.
+    -- Only readable reports contribute people. For filings, leave victims out
+    -- before the limit so they cannot crowd witnesses out of the proposal.
     local ids = {}
     for i, report in ipairs(row.reports) do ids[i] = report.id end
     row.people = #ids == 0 and {} or mdt.filter(a, 'people.view', 'person', MySQL.query.await([[SELECT DISTINCT citizenid, role FROM blue_mdt_reports_people
-        WHERE report_id IN (?) AND role <> 'officer' ORDER BY FIELD(role, 'suspect', 'victim', 'witness'), citizenid LIMIT 60]], { ids }) or {}, 'citizenid')
+        WHERE report_id IN (?) AND role <> 'officer' AND (? = 0 OR role <> 'victim')
+        ORDER BY FIELD(role, 'suspect', 'victim', 'witness'), citizenid LIMIT 60]], { ids, filing and 1 or 0 }) or {}, 'citizenid')
 
     local env = mdt.records.envelope('case', id)
     if not env or not mdt.can(a, 'cases.view', env, { silent = true }) then return nil, 'restricted' end
+    if filing then
+        return { id = row.id, number = row.number, created = row.created, title = row.title, visibility = env.visibility,
+            officers = row.officers, people = row.people, reports = row.reports, evidence = row.evidence }
+    end
 
     local silent = { silent = true }
     row.visibility, row.tags, row.department = env.visibility, env.tags, common.department(env.department)

@@ -67,23 +67,57 @@ function notify.unread(a, attempt)
     return count
 end
 
-function notify.send(citizenid, n)
-    local protected = n.protected
-    local id = MySQL.insert.await('INSERT INTO blue_mdt_notifications (citizenid, kind, title, body, link, protected_ref) VALUES (?, ?, ?, ?, ?, ?)', {
-        citizenid, n.kind:sub(1, 32), n.title:sub(1, 128), n.body and n.body:sub(1, 255) or nil,
-        n.link and json.encode(n.link) or nil, protected and json.encode(protected) or nil,
-    })
+-- Delivery hints are sent only after the durable row commits.
+local function deliver(citizenid, n)
     invalidate(citizenid)
     local src = actor.sourceOf(citizenid)
     local a = src and actor.get(src)
-    if not a or not visible(a, protected) then return end
-    if api.isOpen(src) then
+    if not a or a.citizenid ~= citizenid or not visible(a, n.protected) or not actor.current(a) then return end
+    if api.isOpen(src) == 'mdt' then
         -- Send only an invalidation; list reauthorises before returning any protected data.
         api.push(src, 'notifications.changed', true)
     else
         TriggerClientEvent('ox_lib:notify', src, { title = 'MDT', description = n.title, type = 'inform' })
+        if n.kind == 'hearing' and api.isOpen(src) == 'public' then api.push(src, 'courts.noticesChanged', true) end
     end
-    return id
+    return true
+end
+
+local function statement(citizenid, n)
+    return { query = 'INSERT INTO blue_mdt_notifications (citizenid, kind, title, body, link, protected_ref) VALUES (?, ?, ?, ?, ?, ?)',
+        values = { citizenid, n.kind:sub(1, 32), validate.text(n.title, 128, true), n.body and n.body:sub(1, 255) or nil,
+            n.link and json.encode(n.link) or nil, n.protected and json.encode(n.protected) or nil } }
+end
+
+function notify.send(citizenid, n)
+    local row = statement(citizenid, n)
+    local id = MySQL.insert.await(row.query, row.values)
+    if id and deliver(citizenid, n) then return id end
+end
+
+-- Add the inbox rows to a caller's transaction. Run the returned function once
+-- after commit. A broken live channel cannot prevent delivery to other people.
+function notify.enqueue(statements, recipients)
+    for cid, n in pairs(recipients) do statements[#statements + 1] = statement(cid, n) end
+    return function()
+        for cid, n in pairs(recipients) do
+            local ok, err = pcall(deliver, cid, n)
+            if not ok then lib.print.error(('Live notification failed after commit: %s'):format(err)) end
+        end
+    end
+end
+
+-- Limited personal inboxes never return staff links, bodies or protected notices.
+function notify.pending(citizenid, kind)
+    return MySQL.query.await([[SELECT id, title, UNIX_TIMESTAMP(created_at) AS at FROM blue_mdt_notifications
+        WHERE citizenid = ? AND kind = ? AND protected_ref IS NULL AND read_at IS NULL ORDER BY id DESC LIMIT 6]],
+        { citizenid, kind }) or {}
+end
+
+function notify.acknowledge(citizenid, kind, id)
+    MySQL.update.await([[UPDATE blue_mdt_notifications SET read_at = NOW()
+        WHERE citizenid = ? AND kind = ? AND id = ? AND protected_ref IS NULL AND read_at IS NULL]], { citizenid, kind, id })
+    invalidate(citizenid)
 end
 
 api.register('notifications.list', { read = true, offDuty = true, custom = true, reason = 'Only caller-owned notifications, with document policy at delivery.' }, function(a, data)

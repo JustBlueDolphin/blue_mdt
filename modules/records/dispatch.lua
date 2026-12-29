@@ -28,7 +28,7 @@ local function visible(a, call)
     return found and assigned == 1
 end
 
-function dispatch.read(a, value)
+function dispatch.read(a, value, includeSelf)
     local id = v.int(value, 1, 2147483647)
     if not id then return nil, 'bad_request' end
     if not a.onduty or not mdt.can(a, 'reports.view') then return nil, 'no_permission' end
@@ -41,10 +41,13 @@ function dispatch.read(a, value)
     if not x or not y or not (math.abs(x) < 100000 and math.abs(y) < 100000) or not when or not code then
         return nil, 'bad_request'
     end
-    local units, seen = {}, { [a.citizenid] = true }
+    -- The call shows every visible responder. A report reserves its first
+    -- participant slot for its author, who may also be on the call.
+    local units, seen = {}, {}
+    if not includeSelf then seen[a.citizenid] = true end
     if mdt.can(a, 'officers.view') then
         for _, cid in ipairs(call.units or {}) do
-            if v.citizenid(cid) and not seen[cid] and #units < 39 then
+            if v.citizenid(cid) and not seen[cid] and (includeSelf or #units < 39) then
                 units[#units + 1] = { id = cid }
                 seen[cid] = true
             end
@@ -61,8 +64,8 @@ function dispatch.read(a, value)
 end
 
 -- The same call with its street. The coordinates stay when the officer's game does not name them.
-function dispatch.named(a, value)
-    local call, err = dispatch.read(a, value)
+function dispatch.named(a, value, includeSelf)
+    local call, err = dispatch.read(a, value, includeSelf)
     if not call then return nil, err end
     local at = call.at
     call.at = nil
@@ -81,7 +84,7 @@ function dispatch.existing(a, id)
 end
 
 mdt.callback('records.dispatch.get', { perm = 'reports.view', read = true }, function(a, data)
-    return dispatch.named(a, data.id)
+    return dispatch.named(a, data.id, true)
 end)
 
 -- References store only a number. Lookup checks service or assignment before

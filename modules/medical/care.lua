@@ -70,8 +70,13 @@ mdt.callback('medical.paper', { perm = 'medical.certify' }, function(a, data)
     local kind = v.enum(data.kind, { work = true, drive = true, weapon = true, death = true })
     local notes = M.text(data.notes, 500, kind ~= 'death')
     local result = kind == 'death' and 'deceased' or v.enum(data.result, { fit = true, unfit = true })
-    if not kind or not notes or not result then return nil, 'bad_request' end
-    return append(a, file, 'certify', 'certificate', { purpose = kind, result = result, notes = notes })
+    local version = v.int(data.version, 1, 4294967295)
+    if not kind or not notes or not result or not version then return nil, 'bad_request' end
+    return append(a, file, 'certify', 'certificate', { purpose = kind, result = result, notes = notes }, function()
+        local latest = M.file(file.citizenid)
+        if not latest or latest.id ~= file.id or latest.version ~= version then return false, 'file_changed' end
+        return true
+    end)
 end)
 
 -- An annotation of payment already made. No debit, invoice creation or society deposit.

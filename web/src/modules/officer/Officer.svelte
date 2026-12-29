@@ -35,9 +35,10 @@
         try {
             const next = await call('officer.profile', params.citizenid ? { citizenid: params.citizenid } : {})
             if (id !== request) return
-            // Any unit's status change reloads this page: a callsign being typed stays.
+            // A photo refresh must leave a callsign being typed intact.
             if (next.citizenid !== profile?.citizenid || next.callsign !== profile.callsign) callsign = next.callsign ?? ''
             profile = next
+            if (next.self && next.citizenid === session.me?.citizenid) session.me.photo = next.photo
             error = null
             setTitle(tab.key, profile.self ? 'My profile' : profile.name, `${profile.citizenid} - Staff`)
         } catch (err) {
@@ -55,9 +56,15 @@
         history = false
         error = null
         load()
+        return () => { request++ }
     })
 
-    $effect(() => onPush('units.changed', () => profile && !profile.self && load()))
+    $effect(() => onPush('officer.photoChanged', () => {
+        if (!params.citizenid || params.citizenid === session.me?.citizenid) load()
+    }))
+    $effect(() => onPush('units.changed', change => {
+        if (params.citizenid && (change?.all || !Array.isArray(change?.ids) || change.ids.includes(params.citizenid))) load()
+    }))
     $effect(() => onPush('management.changed', load))
 
     $effect(() => {
@@ -71,21 +78,34 @@
         if (saving || !profile || profile.identityOnly) return false
         const generation = session.generation
         const who = profile.citizenid
+        const reading = request
+        const photoEdit = fields.photo !== undefined
         saving = true
         try {
-            const saved = await call('officer.update', { ...(profile.self ? {} : { citizenid: profile.citizenid }), ...fields })
+            const saved = await call('officer.update', {
+                ...(profile.self ? {} : { citizenid: who }), ...fields,
+                ...(photoEdit ? { expected: { photo: profile.photo ?? '' } } : {}),
+            })
             if (!saved || generation !== session.generation || profile?.citizenid !== who || profile.identityOnly) return false
-            profile.callsign = saved.callsign
-            profile.photo = saved.photo
-            if (fields.callsign === callsign) callsign = saved.callsign ?? ''
-            if (profile.self) {
-                session.me.callsign = saved.callsign
-                session.me.photo = saved.photo
+            if (photoEdit) {
+                // A later manager save may have already refreshed this page.
+                if (request === reading) {
+                    request++
+                    profile.photo = saved.photo
+                    if (profile.self) session.me.photo = saved.photo
+                }
+            } else {
+                profile.callsign = saved.callsign
+                if (fields.callsign === callsign) callsign = saved.callsign ?? ''
+                if (profile.self) session.me.callsign = saved.callsign
             }
             toast('Saved', 'success')
             return true
         } catch (err) {
-            toast(errorText(err), 'error')
+            if (photoEdit && err.code === 'stale' && generation === session.generation && profile?.citizenid === who) {
+                toast('This photo changed. Review the current image before editing it again.', 'error')
+                await load()
+            } else toast(errorText(err), 'error')
             return false
         } finally {
             saving = false
@@ -124,9 +144,11 @@
         <div class="cols">
             <div>
                 <Card title="Identity">
-                    <ImageField label="Photo" size={104} purpose={profile.citizenid === session.me?.citizenid ? 'officer.photo' : 'officer.managed'}
-                        value={profile.photo} disabled={!profile.can.photo || saving}
-                        onchange={(url) => update({ photo: url ?? '' })} />
+                    {#key profile.photo}
+                        <ImageField label="Photo" size={104} purpose={profile.citizenid === session.me?.citizenid ? 'officer.photo' : 'officer.managed'}
+                            value={profile.photo} disabled={!profile.can.photo || saving}
+                            onchange={(url) => update({ photo: url ?? '' })} />
+                    {/key}
                     {#if profile.can.callsign}
                         <div class="flex items-end gap-2">
                             <TextField label="Callsign" bind:value={callsign} maxlength={config.callsignLength} class="flex-1" onenter={() => update({ callsign })} />

@@ -9,6 +9,12 @@ export const outcomes = { treated: 'Treated', admitted: 'Admitted', referred: 'R
 export const purposes = { work: 'Work', drive: 'Driving', weapon: 'Carrying a weapon', death: 'Death' }
 export const options = (map) => Object.entries(map).map(([value, label]) => ({ value, label }))
 export { limit, money } from '$lib/format.js'
+// DraftNotice adds the current author. Display names and the tab that opened the form may change.
+export function chartContext({ id, version }, paper, author) {
+    return { id, version, author, draftKey: ['medical', id, paper ? 'certificate' : 'details', version] }
+}
+export const hasObservations = file => !!file.can && file.scene?.near === true && !!file.scene.injuries && file.scene.bleed != null
+
 export const summary = (data) => [
     ...Object.entries(data.injuries ?? {}).map(([key, value]) => parts[key] + ' ' + value + '/4'),
     ...(data.bleed ? ['Bleeding ' + data.bleed + '/4'] : []),

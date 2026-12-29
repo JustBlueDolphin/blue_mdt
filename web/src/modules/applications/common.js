@@ -68,6 +68,36 @@ export function reusableAnswers(questions, snapshot, current) {
     return result
 }
 
+// Question IDs are positional. A moved or reworded question must not inherit
+// another field's answer. Even compatible answers need review if options or
+// requirements changed. Keep incompatible text available only in this dialog.
+export function compareForm(form, answers, next) {
+    const snapshot = form.questions.map(({ kind, label }, i) => {
+        const id = 'q' + (i + 1)
+        return { id, kind, label, answer: answers[id] }
+    })
+    const kept = reusableAnswers(next.questions, snapshot, {})
+    const changes = []
+    for (let i = 0; i < Math.max(form.questions.length, next.questions.length); i++) {
+        const before = form.questions[i], after = next.questions[i]
+        const key = 'q' + (i + 1)
+        const answer = answerText(answers[key])
+        const retained = Object.hasOwn(kept, key)
+        if (before && after && before.label === after.label && before.kind === after.kind &&
+            before.required === after.required && JSON.stringify(array(before.options)) === JSON.stringify(array(after.options)) &&
+            (!answer || retained)) continue
+        changes.push({ number: i + 1, before, after, answer, retained })
+    }
+    return { form: next, answers: kept, changes }
+}
+
+// Preserve only fields actually edited here, including an intentional clear.
+// An untouched field must pick up the latest review instead of overwriting it.
+export function mergeReview(previous, draft, latest) {
+    const merge = key => draft[key] === (previous[key] ?? '') ? latest[key] ?? '' : draft[key]
+    return { message: merge('message'), note: merge('note') }
+}
+
 export function definitionErrors(form, choices) {
     const errors = {}
     const valid = (v, max) => typeof v === 'string' && v.trim() && length(v.trim()) <= max && !controls.test(v) && !/[\t\r\n]/.test(v)

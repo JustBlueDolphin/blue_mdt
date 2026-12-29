@@ -14,18 +14,26 @@
 
     let { id, quick = false, run, tab, back } = $props()
     let file = $state(null), error = $state(''), dialog = $state('')
-    let token = 0, opened = false
+    let token = 0, opened = false, disposed = false
 
     async function load(page = 1, start = false) {
+        if (disposed) return
         const request = ++token
         error = ''
         try {
             if (!opened) {
                 await call('medical.open', { id })
+                if (request !== token) return
                 opened = true
             }
             const result = await call('medical.file', { id, page })
             if (request !== token) return
+            if (result?.id !== id || !result.can) {
+                file = null
+                dialog = ''
+                error = 'The file did not match the selected patient. Reopen the patient from the list.'
+                return
+            }
             if (!Array.isArray(result.history.rows)) result.history.rows = []
             file = result
             if (start && quick && file.can.treat) dialog = 'treatment'
@@ -41,11 +49,13 @@
         load()
     }
     async function settle(entry) {
+        const reviewed = file
         if (!await confirm({ title: 'Record payment of ' + money(entry.bill) + '?', body: 'Mark this bill paid only if payment has already been collected. This does not move money.', confirm: 'Mark paid' })) return
+        if (disposed || file !== reviewed || !file?.can.settle || router.active !== tab.key) return
         try {
             await call('medical.settle', { id, entry: entry.id })
             toast('Bill marked paid.', 'success')
-            load(file.history.page)
+            load(reviewed.history.page)
         } catch (err) { toast(explain(err), 'error') }
     }
     function keydown(e) {
@@ -61,7 +71,7 @@
         const refresh = () => { if (opened && file) load(file.history.page) }
         const stop = onPush('policy.changed', refresh)
         const stopIcu = onPush('medical.icu.changed', () => { if (file?.icu) refresh() })
-        return () => { token++; stop(); stopIcu() }
+        return () => { disposed = true; token++; stop(); stopIcu() }
     })
 </script>
 

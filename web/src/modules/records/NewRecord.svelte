@@ -66,7 +66,7 @@
         if (!title.trim()) return void (error = recordError({ code: 'bad_title' }))
         saving = true
         error = null
-        const generation = session.generation
+        const generation = session.identity
         const data = { title, visibility }
         if (subject) data.subject = { type: subject.type, id: subject.id, role }
         if (type === 'report') Object.assign(data, { kind, location, occurred: fromLocalInput(when) })
@@ -74,7 +74,7 @@
         if (type === 'evidence') Object.assign(data, { kind, serial, location, collected: fromLocalInput(when), ...(locker ? { locker } : {}), ...(link ? { link } : {}) })
         try {
             const { id } = await call(setup.call, data)
-            if (generation !== session.generation) return
+            if (generation !== session.identity) return
             oncreated?.(id)
             onclose()
             if (open(setup.page, { id })) toast('Created', 'success')

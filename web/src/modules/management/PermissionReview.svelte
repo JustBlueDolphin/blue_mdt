@@ -30,7 +30,11 @@
         <div class="warning">
             {#if baseRole}<p>{baseRole.name} is the department base role. These changes affect everyone who receives it.</p>{/if}
             {#if denials}<p>A denial overrides allowances from Everyone and the member’s other roles.</p>{/if}
-            {#if adminRights}<p>Keep an administrator who can open Management and change permissions.</p>{/if}
+            {#if adminRights && plan.needsAdmin}
+                <p>No administrator role can currently open Management and change permissions. A super-admin can set one up and assign it to an employee.</p>
+            {:else if adminRights}
+                <p>Keep an administrator who can open Management and change permissions.</p>
+            {/if}
         </div>
     {/if}
     <section aria-label="Direct changes">

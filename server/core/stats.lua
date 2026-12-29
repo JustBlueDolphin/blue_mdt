@@ -40,20 +40,24 @@ end
 
 ---Every figure the actor may see, in order.
 ---@param a MdtActor
+---@param defer string? Leave this slot for the caller to fill from its final list.
 ---@return table[]
-function stats.collect(a)
+---@return table? deferred entry, only when visible and installed
+function stats.collect(a, defer)
     local list = {}
 
     for _, slot in pairs(slots) do list[#list + 1] = slot end
     table.sort(list, function(x, y) return x.order < y.order end)
 
-    local out = {}
+    local out, deferred = {}, nil
 
     for _, slot in ipairs(list) do
         if not slot.permission or access.can(a, slot.permission) then
             local entry = { key = slot.key, label = slot.label, tone = slot.tone }
 
-            if slot.provider then
+            if slot.provider and slot.key == defer then
+                deferred = entry
+            elseif slot.provider then
                 -- Providers may await: the dashboard callback is a `read` callback, so a policy change during
                 -- any provider rebuilds the whole reply (api.lua), not just this figure.
                 local ok, result = pcall(slot.provider, a)
@@ -72,7 +76,7 @@ function stats.collect(a)
         end
     end
 
-    return out
+    return out, deferred
 end
 
 function stats.checkpoint()

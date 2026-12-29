@@ -1,6 +1,9 @@
 // Who is using the MDT, set from mdt.session when it opens. Pages read it; only App writes it.
 export const session = $state({
     open: false,
+    // Writes and editor holds follow the signed-in character. Read caches also
+    // follow generation, which changes on ordinary per-record invalidations.
+    identity: 0,
     generation: 0,
     policyGeneration: 0,
     /** 'mdt' or 'public' (the civilian portal) */
@@ -19,6 +22,7 @@ export const session = $state({
 let permSet = new Set()
 
 export function setSession(mode, data) {
+    session.identity++
     session.generation++
     Object.assign(session, {
         mode,

@@ -107,9 +107,13 @@
         historyPage = 1
     })
     $effect(() => { tab.params; kind; session.generation; historyPage; load() })
-    const HOLD_ERRORS = {
+    const GARAGE_ERRORS = {
         police_hold: 'A police hold is on this vehicle. Lift the hold before releasing it.',
         too_late: 'The hold was too late: the owner had already collected the vehicle.',
+        not_staff: 'Only staff at this lot can release the vehicle.',
+        not_impounded: 'The garage no longer lists this vehicle as impounded.',
+        integration_failed: 'The garage did not confirm the change. Check the vehicle at the lot before retrying.',
+        integration_unavailable: 'The garage service is offline. Try again when it is available.',
     }
     const bolo = (next) => action('bolo.save', { title, subjectType: record.data.subjectType, subject: record.subject, status: next })
     async function action(name, payload = {}) {
@@ -125,7 +129,11 @@
             if (kind === 'impound' && record?.subject) emitPush('vehicles.changed', { type: 'vehicle', id: record.subject })
             if (name.endsWith('delete')) { open(kind + 's'); close(tab.key) }
             else await load(true)
-        } catch (err) { toastError(HOLD_ERRORS[err?.code] ?? err) } finally { busy = false }
+        } catch (err) {
+            const garage = name.startsWith('impound.')
+            toastError(garage ? GARAGE_ERRORS[err?.code] ?? err : err)
+            if (name === 'impound.release' && generation === session.generation && target === id) await load(true)
+        } finally { busy = false }
     }
 </script>
 
@@ -155,7 +163,9 @@
                     {#if can('reports.create') && can('reports.edit')}<Button onclick={() => (dialog = 'report')}>New report</Button>{/if}
                 {:else if kind === 'bolo'}
                     {#if record.can?.delete}<Button variant="danger" disabled={busy} onclick={() => action('bolo.delete')}>Delete BOLO</Button>{/if}
-                    {#if record.can?.edit && record.subject !== 'Scratched VIN'}
+                    {#if record.can?.edit && record.subjectHidden && record.status === 'open'}
+                        <Button disabled={busy} onclick={() => action('bolo.close')}>Close BOLO</Button>
+                    {:else if record.can?.edit && !record.subjectHidden}
                         <Button disabled={busy || !title.trim()} onclick={() => bolo(record.status === 'open' ? 'closed' : 'open')}>{record.status === 'open' ? 'Close BOLO' : 'Reopen BOLO'}</Button>
                     {/if}
                 {:else if kind === 'impound' && record.can?.release && record.can?.edit && record.status === 'active' && !record.policeHold}
@@ -213,7 +223,8 @@
                         {/if}
                     {:else if kind === 'bolo'}
                         <Card title="Subject">
-                            {#if record.subject === 'Scratched VIN'}<p class="text-sm text-danger">Scratched VIN. Identity withheld.</p>
+                            {#if record.subjectHidden === 'scratched'}<p class="text-sm text-danger">Scratched VIN. Identity withheld.</p>
+                            {:else if record.subjectHidden}<p class="text-sm text-muted">Registration unavailable. <button class="underline" onclick={load}>Retry lookup</button></p>
                             {:else}
                                 <div><RefChip type={record.data.subjectType} id={record.subject} /></div>
                                 {#if record.can?.edit}

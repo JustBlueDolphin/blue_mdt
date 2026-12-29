@@ -30,7 +30,9 @@
 
     let item = $state(null)
     let error = $state(null)
-    let transferring = $state(false)
+    // A push may replace item behind an open dialog. Only an explicit review
+    // advances the holder and step the officer is about to confirm.
+    let transferring = $state.raw(null)
     let notesHistory = $state(false)
     let loadingOlder = $state(false)
 
@@ -66,6 +68,12 @@
         load()
     })
     $effect(() => watchRecords('evidence', load, () => params.id))
+
+    async function refreshCustody() {
+        const next = await load(true)
+        if (!next || next.id !== transferring?.id) throw 'stale'
+        transferring = next
+    }
 
     async function run(name, data) {
         try {
@@ -129,7 +137,7 @@
             </div>
             <div class="flex flex-wrap gap-2">
                 {#if item.can.delete}<Button variant="danger" onclick={remove}><Icon name="trash" size={16} /> Delete</Button>{/if}
-                {#if item.can.transfer}<Button onclick={() => (transferring = true)}>Change custody</Button>{/if}
+                {#if item.can.transfer}<Button onclick={() => (transferring = item)}>Change custody</Button>{/if}
             </div>
         </header>
 
@@ -205,5 +213,5 @@
     {/if}
 </div>
 
-{#if transferring && item}<Transfer {item} onclose={() => (transferring = false)} ondone={load} />{/if}
+{#if transferring && transferring.id === params.id}<Transfer item={transferring} onclose={() => (transferring = null)} ondone={load} onrefresh={refreshCustody} />{/if}
 {#if notesHistory && item}<Revisions type="evidence.notes" id={item.id} onclose={() => (notesHistory = false)} />{/if}

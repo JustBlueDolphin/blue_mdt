@@ -8,6 +8,7 @@ return function(shared)
 
     -- Public portal: public, untagged-restricted records only; the same predicate for page and count.
     local PUBLIC_DOC <const> = [[JOIN blue_mdt_records pr ON pr.record_type = 'court_doc' AND pr.record_id = d.id AND pr.visibility = 'public'
+    AND d.status <> 'draft'
     AND NOT EXISTS (SELECT 1 FROM blue_mdt_record_tags prt JOIN blue_mdt_tags ptag ON ptag.id = prt.tag_id
         WHERE prt.record_type = 'court_doc' AND prt.record_id = d.id AND ptag.acl IS NOT NULL)]]
     local PUBLIC_HEARING <const> = [[JOIN blue_mdt_records pr ON pr.record_type = 'hearing' AND pr.record_id = h.id AND pr.visibility = 'public'
@@ -23,6 +24,22 @@ return function(shared)
         for _, row in ipairs(rows) do if public[row.id] then out[#out + 1] = row end end
         return out
     end
+
+    -- A party may receive a hearing time without permission to see the hearing.
+    mdt.callback('courts.myNotices', { public = true, read = true, reason = 'Only unprotected hearing times for this character, without links.' }, function(src)
+        local a = mdt.actor(src)
+        if not a then return nil, 'no_access' end
+        local rows = mdt.notify.pending(a.citizenid, 'hearing')
+        if not mdt.current(a) then return nil, 'session_changed' end
+        return rows
+    end)
+
+    mdt.callback('courts.readNotice', { public = true, reason = 'Marks one unprotected hearing notice of the current character read.' }, function(src, data)
+        local a, id = mdt.actor(src), validate.int(data.id, 1)
+        if not a or not id then return nil, 'bad_request' end
+        mdt.notify.acknowledge(a.citizenid, 'hearing', id)
+        return true
+    end)
 
     mdt.callback('courts.publicDocket', { public = true, read = true, cost = 2, reason = 'Public endpoint; only hearings on the public docket.' }, function(_, data)
         local now = os.time()

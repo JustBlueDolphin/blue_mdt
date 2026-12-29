@@ -146,7 +146,7 @@ local function nearby(a, source, cid)
     return data
 end
 
--- A candidate without a department job may still hold an unrestricted role.
+-- A candidate can hold a different department job or an unrestricted role.
 -- Protect administrators without treating delegation priority as a job grade.
 local function protectedCandidate(a, dept, membership)
     if not dept.roleBased then return membership.rank >= a.memberships[dept.id].rank end
@@ -179,7 +179,7 @@ local function eligible(a, dept, ids)
     for _, cid in ipairs(ids) do
         local membership = members[cid] and members[cid].memberships[1]
         if protected[cid] or not people[cid] or not mdt.can(a, 'people.view', people[cid], QUIET) then result[cid] = 'not_found'
-        elseif employed[cid] or (membership and membership.job) then result[cid] = 'already_employed'
+        elseif employed[cid] ~= nil then result[cid] = 'already_employed'
         elseif membership and protectedCandidate(a, dept, membership) then result[cid] = 'above_rank'
         elseif dept.roleBased then
             -- Stock Qbox may still be waiting for the offline departure sweep.

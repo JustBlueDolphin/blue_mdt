@@ -13,6 +13,8 @@ Medical keeps roleplay care records for the server’s fictional characters. No 
 
 If a colleague changes the admission or your access while a form is open, use **Review file**. Recheck the latest entry before starting a new action. **Refresh** on the board reloads the current list.
 
+**Edit details** and **Certificate** each keep a separate draft for the clinician, patient ID and chart version. Renaming a patient preserves the draft. Older drafts identified only by a name stay separate. Check the warning switch after Restore. If the draft lacks a sharing choice, the replacement stays private until you explicitly enable sharing. Clinicians with view access can see nearby injury observations even when they cannot record treatment.
+
 ## Access
 
 Ordinary clinicians need a current, on-duty Qbox job mapped to the active primary department of type `ems`, including departments with custom job names. A manual membership alone cannot establish service. Medical checks the acting department’s grants, the person record and the patient file. The existing MDT superadmin override remains available.
@@ -32,4 +34,5 @@ Both decisions require ICU viewing rights and write access to that file. Explici
 The medical migration `sql/002.sql` adds `blue_mdt_medical_icu`, keyed by patient file ID. Each approved transition updates the latest status and adds a signed `icu` entry to `blue_mdt_medical_entries` in one transaction. The MDT records the action in the audit log and protects the file’s revisions. The refresh event `medical.icu.changed` carries no patient data.
 
 - `medical.icu.list` takes a page number and returns up to 12 current admissions after visibility checks.
+- `medical.save` and `medical.paper` require the reviewed chart's `version`. If the chart changed, review it before editing or signing again.
 - `medical.icu.admit` and `medical.icu.stepdown` take `id` (citizen ID), `version` (the current `file.icu.version`) and a reason of 3–320 characters. The ICU version is independent of the chart version. A stale or repeated transition returns `icu_changed`.

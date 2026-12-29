@@ -1,19 +1,22 @@
 <script>
+    import { onDestroy } from 'svelte'
     import { Button } from '$kit'
     import { call, onPush } from '$lib/api.js'
-    import { can } from '$lib/session.svelte.js'
+    import { can, session } from '$lib/session.svelte.js'
     import { open } from '$lib/router.svelte.js'
-    import { resolveRef } from '$lib/refs.js'
+    import { forgetRefs } from '$lib/refs.js'
     import Card from '$lib/components/Card.svelte'
     import Badge from '$lib/components/Badge.svelte'
     import FileDoc from './FileDoc.svelte'
-    import { DOC_STATUS, kindLabel, say } from './util.js'
+    import { DOC_STATUS, fail, inheritedVisibility, kindLabel, say } from './util.js'
+    import { filingNumber, readFiling } from './filing.js'
 
     let { type, record } = $props()
     let page = $state(1), rows = $state([]), total = $state(0), error = $state(null)
-    let seed = $state(null), busy = $state(false), revision = $state(0)
-    const year = $derived(new Date(record.created * 1000).getUTCFullYear().toString().slice(-2))
-    const caseNo = $derived('CR-' + year + '-' + (type === 'case' ? 'C' : 'R') + record.number)
+    let seed = $state.raw(null), busy = $state(false), revision = $state(0)
+    const caseNo = $derived(filingNumber(type, record))
+    let active = true
+    onDestroy(() => { active = false })
     $effect(() => onPush('courts.changed', () => revision++))
     $effect(() => {
         revision
@@ -31,20 +34,22 @@
         return () => { current = false }
     })
 
+    async function readSource(sourceType, id) {
+        const generation = session.generation
+        const source = await readFiling(call, sourceType, id)
+        if (!active || generation !== session.generation || type !== sourceType || record.id !== id) throw 'session_changed'
+        if (!can('court.create')) throw 'no_permission'
+        return { ...source, sourceVisibility: source.visibility, visibility: inheritedVisibility(source, 'court') }
+    }
+
     async function prepare() {
+        if (busy || seed) return
         busy = true
         try {
-            const list = [...(record.people ?? []), ...(record.officers ?? []).map((o) => ({ ...o, role: 'officer' }))]
-            const parties = list.filter((p) => ['suspect', 'officer', 'witness'].includes(p.role))
-                .map(({ citizenid, role }) => ({ citizenid, role: role === 'suspect' ? 'defendant' : role }))
-                .filter((p, i, all) => all.findIndex((q) => q.role === p.role && q.citizenid === p.citizenid) === i)
-            const links = [{ type, id: record.id }, ...(record.reports ?? []).map((r) => ({ type: 'report', id: r.id })),
-                ...(record.evidence ?? []).map((e) => ({ type: 'evidence', id: e.id }))]
-            const defendant = parties.find((p) => p.role === 'defendant')
-            const name = defendant && (await resolveRef('person', defendant.citizenid))?.title
-            const title = name ? 'State v. ' + name.trim().split(/\s+/).at(-1) : record.title
-            seed = { caseNo, title, kind: defendant ? 'charge' : 'complaint', visibility: record.visibility, parties: parties.slice(0, 20), links: links.slice(0, 20),
-                limited: parties.length > 20 || links.length > 20 }
+            seed = await readSource(type, record.id)
+            forgetRefs()
+        } catch (err) {
+            if (active) fail(err)
         } finally { busy = false }
     }
 </script>
@@ -73,4 +78,4 @@
         {/if}
     {/if}
 </Card>
-{#if seed}<FileDoc {seed} onclose={(id) => { seed = null; if (id) { page = 1; revision++ } }} />{/if}
+{#if seed}<FileDoc {seed} refresh={readSource} onclose={(id) => { seed = null; if (id) { page = 1; revision++ } }} />{/if}

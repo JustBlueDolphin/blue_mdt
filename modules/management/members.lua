@@ -62,9 +62,9 @@ return function(shared)
     end
 
     -- Both editors must apply the same server-derived scope to the proposal and SQL.
-    -- An active assignment is idempotent. Explicitly reissuing a dormant assignment
-    -- replaces its old scope with the jobs currently held, never an unrestricted grant.
-    local function assignment(a, after, cid, role, enabled, jobs, revokeJob)
+    -- Repeating an active assignment is idempotent unless an extension was reviewed.
+    -- Reissuing a dormant assignment replaces its scope with the jobs currently held.
+    local function assignment(a, after, cid, role, enabled, jobs, revokeJob, extend)
         local held = after.grants[cid] or {}
         local previous = held[role.id]
         after.grants[cid] = held
@@ -92,7 +92,14 @@ return function(shared)
             if not next(jobs) then return nil, 'not_employed' end
             if role.defaultRole then return nil, 'bad_request' end
         end
-        if model.granted(previous, jobs) then return end
+        if model.granted(previous, jobs) then
+            if not extend then return end
+            -- Extending a live grant adds qualifying jobs only. Any dormant
+            -- scopes still need a separate, explicit removal.
+            jobs = model.clone(jobs)
+            for job in pairs(previous) do jobs[job] = true end
+            if model.same(previous, jobs) then return end
+        end
 
         if not after.roleBased then
             held[role.id] = true
@@ -113,6 +120,9 @@ return function(shared)
 
     local function grantChange(a, data, grant)
         local revokeJob = data.revokeJob
+        local extend = data.extendJobs ~= nil
+        if extend and (not grant or type(data.extendJobs) ~= 'table' or type(data.expectedJobs) ~= 'table'
+            or type(data.expectedAdmin) ~= 'boolean') then return nil, 'bad_request' end
         if revokeJob ~= nil and (grant or type(revokeJob) ~= 'string' or revokeJob == '') then return nil, 'bad_request' end
         local roleId = validate.int(data.role, 1)
         local cid = validate.citizenid(data.citizenid)
@@ -129,17 +139,29 @@ return function(shared)
                 if not cid then return nil, 'unknown_person' end
             end
             local jobs = qualifyingJobs(dept, cid)
-            if not grant and data.expectedJobs ~= nil then
-                local previous = after.grants[cid] and after.grants[cid][roleId]
+            local previous = after.grants[cid] and after.grants[cid][roleId]
+            if extend or (not grant and data.expectedJobs ~= nil) then
                 if not previous or not model.same(data.expectedJobs, previous ~= true and keys(previous) or false) then return nil, 'stale' end
             end
-            local statement, err, scope = assignment(a, after, cid, target, grant, jobs, revokeJob)
+            if grant and data.expectedAdmin ~= nil and data.expectedAdmin ~= target.admin then return nil, 'stale' end
+            if extend and (not model.granted(previous, jobs) or not model.same(data.extendJobs, keys(jobs))) then return nil, 'stale' end
+            local statement, err, scope = assignment(a, after, cid, target, grant, jobs, revokeJob, extend)
             if err then return nil, err end
-            if not statement then return { statements = {}, action = 'management.members.unchanged', summary = 'Unchanged' } end
+            local function recheck() return unchangedJobs(dept, cid, jobs) end
+            local result
+            if grant then
+                local stored = after.grants[cid][roleId]
+                result = { changed = statement ~= nil, jobs = stored ~= true and keys(stored) or false,
+                    qualifyingJobs = keys(jobs), admin = target.admin }
+            end
+            if not statement then
+                return { statements = {}, action = 'management.members.unchanged', summary = 'Unchanged',
+                    recheck = recheck, result = result }
+            end
 
             return {
                 statements = { statement }, duplicate = 'stale',
-                recheck = function() return unchangedJobs(dept, cid, jobs) end,
+                recheck = recheck, result = result,
                 action = grant and 'management.members.grant' or 'management.members.revoke',
                 summary = ('%s %s'):format(target.name, grant and 'given to ' .. cid or 'taken from ' .. cid)
                     .. (revokeJob and ' (' .. revokeJob .. ')' or ''),

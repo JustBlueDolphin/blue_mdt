@@ -10,7 +10,7 @@
     import { trainingCall, trainingDepartment } from './scope.js'
     import { problem } from './common.js'
 
-    let { department, onclose, onsaved } = $props()
+    let { department, onclose, onsaved, clearLevels = null } = $props()
     const id = untrack(() => department)
     const amount = n => Number.isInteger(n) ? '$' + n.toLocaleString('en-US') : 'Not set'
     let data = $state.raw(null)
@@ -22,6 +22,7 @@
     let review = $state(false)
     let busy = $state(false)
     let error = $state('')
+    const listed = $derived(clearLevels ? data?.grades.filter(g => g.original && clearLevels.includes(g.level)) : data?.grades)
     const after = $derived(resetting ? current.conflict ? current : current.original : { name: name.trim(), payment })
     const duplicate = $derived(!resetting && data?.grades.some(g => g.level !== current?.level &&
         g.name?.toLowerCase() === name.trim().toLowerCase()))
@@ -43,7 +44,7 @@
         name = grade?.name ?? ''
         payment = grade?.payment
         current = grade
-        resetting = !!grade && (reset || grade.conflict)
+        resetting = !!grade && (reset || grade.conflict || grade.resetOnly || !!clearLevels)
         review = false
         reason = error = ''
     }
@@ -75,26 +76,28 @@
     }
 </script>
 
-<Modal title="Ranks and pay" width={650} draftKey={false} onclose={close}>
+<Modal title={clearLevels ? 'Review pay overrides' : 'Ranks and pay'} width={650} draftKey={false} onclose={close}>
     {#if data}
         <div class="heading">
             <strong>{data.label}</strong>
-            <span>{data.job} · {data.grades.length} job grades</span>
+            <span>{data.job} · {clearLevels ? listed.length + (listed.length === 1 ? ' affected override' : ' affected overrides') : data.grades.length + ' job grades'}</span>
         </div>
     {/if}
     {#if error}
         <p class="text-danger text-sm" role="alert">{error}</p>
     {:else if !data}
         <p role="status" class="text-sm text-muted">Loading job grades…</p>
+    {:else if clearLevels && !listed.length}
+        <p class="text-sm" role="status">No listed overrides remain. Close this window to review and save the department change.</p>
     {:else if !current}
         <div class="grades">
             <div class="grade columns"><span>Job rank</span><span>Per paycheck</span></div>
-            {#each data.grades as grade (grade.level)}
-                <button class="grade" disabled={!!grade.lock} aria-label={(grade.lock ? 'Protected' : 'Edit') + ' grade ' + grade.level + ' · ' + grade.name}
+            {#each listed as grade (grade.level)}
+                <button class="grade" disabled={!!grade.lock} aria-label={(grade.lock ? 'Protected' : grade.resetOnly || clearLevels ? 'Clear override for' : 'Edit') + ' grade ' + grade.level + ' · ' + grade.name}
                     onclick={() => select(grade)}>
                     <div>
                         <strong>{grade.name}</strong>
-                        <p class="sub">Grade {grade.level} · {grade.lock || (grade.conflict ? 'Changed outside MDT' : grade.original ? 'MDT override' : 'Qbox default')}</p>
+                        <p class="sub">Grade {grade.level} · {grade.lock || (grade.resetOnly ? 'Clear override only' : grade.conflict ? 'Changed outside MDT' : grade.original ? 'MDT override' : 'Qbox default')}</p>
                     </div>
                     <span class="wage">{amount(grade.payment)}</span>
                     <Icon name={grade.lock ? 'lock' : 'right'} size={15} />
@@ -104,6 +107,9 @@
         <p class="text-sm text-muted">Pay applies to everyone at that job grade. Qbox controls the payment schedule. To change MDT access, use Roles or Permissions.</p>
     {:else}
         <h3 class="font-semibold wrap-anywhere">Grade {current.level} · {current.name}</h3>
+        {#if current.resetOnly}
+            <p class="warning">This grade is below the department minimum. You can only clear its saved override.</p>
+        {/if}
         {#if current.conflict}
             <p class="warning">This job changed outside the MDT. Clearing the saved override keeps the current Qbox rank and pay.</p>
         {/if}
@@ -119,7 +125,7 @@
         {:else}
             {#if resetting}
                 <p class="text-sm">Use <strong>{after.name}</strong> at <strong>{amount(after.payment)}</strong> per paycheck.</p>
-                {#if !current.conflict}<button class="link" onclick={() => resetting = false}>Edit values instead</button>{/if}
+                {#if !current.conflict && !current.resetOnly && !clearLevels}<button class="link" onclick={() => resetting = false}>Edit values instead</button>{/if}
             {:else}
                 <div class="inputs">
                     <Field label="Rank title">

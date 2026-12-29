@@ -168,15 +168,32 @@ local function rowsFor(a, view, live, selected)
     if err then return nil, err end
     local envelopes, failure = mdt.records.envelopes('officer', ids)
     if failure then return nil, failure end
+    -- Stock Qbox can change offline jobs without sending an event. Invalidate
+    -- every mismatch together before checking rights or auditing any views.
+    -- records.forget advances the policy epoch, so the read dispatcher retries
+    -- the entire count, page and access check once, then fails closed.
+    local changed = {}
     for _, item in ipairs(selected) do
         local cid, id = item.citizenid, item.department_id
+        local membership, env = access.membership(members[cid], id), envelopes[cid]
+        local gradeKey = membership and membership.job and (membership.job .. ':' .. membership.grade)
+        if not membership or not env or env.department ~= item.owner_id or gradeKey ~= item.grade_key
+            or ((a.superadmin or view.granted[id]) and (membership.role ~= item.role_name or membership.rank ~= item.rank)) then
+            changed[cid] = true
+        end
+    end
+    if next(changed) then
+        for cid in pairs(changed) do
+            mdt.members.forget(cid)
+            mdt.records.forget('officer', cid)
+        end
+        return nil, 'stale'
+    end
+    for _, item in ipairs(selected) do
+        local cid, id = item.citizenid, item.department_id
+        if not view.byId[id] then return nil, 'stale' end
         local member, env = members[cid], envelopes[cid]
         local membership = access.membership(member, id)
-        if not membership or not env or not view.byId[id] or env.department ~= item.owner_id then return nil, 'stale' end
-        -- A job or assignment may have changed between the page and profile
-        -- reads. Never attach a different title or priority to a search hit.
-        local gradeKey = membership.job and (membership.job .. ':' .. membership.grade)
-        if gradeKey ~= item.grade_key then return nil, 'stale' end
         local key = id .. ':' .. cid
         local row = {
             key = key, citizenid = cid, name = member.name, callsign = member.callsign, department = view.byId[id],
@@ -184,7 +201,6 @@ local function rowsFor(a, view, live, selected)
             canOpen = false, canEdit = false,
         }
         if a.superadmin or view.granted[id] then
-            if membership.role ~= item.role_name or membership.rank ~= item.rank then return nil, 'stale' end
             local rights = access.rights(a, member, id)
             if not rights.canOpen or not mdt.can(a, 'officers.view', env) then return nil, 'stale' end
             row.canOpen, row.canEdit = true, rights.canEdit

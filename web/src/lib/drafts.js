@@ -59,7 +59,8 @@ function controls(root) {
     const filters = root.matches('[data-mdt-page]') && root.querySelector('[data-mdt-list]')
     for (const el of root.querySelectorAll('input,textarea,select')) {
         if (el.closest(rootSelector) !== root || el.closest('.search,[data-no-draft]') || filters && !el.closest('form') ||
-            ['search', 'hidden', 'password', 'file', 'checkbox', 'radio', 'button', 'submit', 'range', 'color'].includes(el.type)) continue
+            (el.type === 'checkbox' && !el.hasAttribute('data-draft')) ||
+            ['search', 'hidden', 'password', 'file', 'radio', 'button', 'submit', 'range', 'color'].includes(el.type)) continue
         const label = el.name || el.closest('label')?.querySelector('.label')?.textContent || el.placeholder || el.getAttribute('aria-label') || ''
         if (/password|secret|token|api key/i.test(label)) continue
         const stem = [el.type, label, el.closest('[data-draft-scope]')?.dataset.draftScope ?? ''].join(':')
@@ -70,12 +71,15 @@ function controls(root) {
     return keys
 }
 
+const fieldValue = el => el.type === 'checkbox' ? String(el.checked) : el.value
+const pairedWith = (toggle, input) => toggle.type === 'checkbox' && !!input.name && toggle.dataset.draftWith === input.name
+
 export function watchForm(root, key, notify) {
     const fields = readFields(key)
     const touched = new WeakSet()
     let warning = false
     function refresh() {
-        const available = [...controls(root)].some(([el, id]) => !el.disabled && fields.has(id) && el.value !== fields.get(id) && !touched.has(el))
+        const available = [...controls(root)].some(([el, id]) => !el.disabled && fields.has(id) && fieldValue(el) !== fields.get(id) && !touched.has(el))
         notify(available, warning)
     }
     function persist() {
@@ -85,11 +89,19 @@ export function watchForm(root, key, notify) {
     function remember(event) {
         const el = event.target
         if (el.closest(rootSelector) !== root || !el.matches('input,textarea,select')) return
-        const id = controls(root).get(el)
+        const inputs = controls(root)
+        const id = inputs.get(el)
         if (!id) return
+        // A switch changed before Restore refers to the visible text, never an unseen draft.
+        if (el.type === 'checkbox' && [...inputs].some(([text, key]) =>
+            pairedWith(el, text) && fields.has(key) && fields.get(key) !== fieldValue(text))) return
         typed = root
         touched.add(el)
-        fields.set(id, el.value)
+        fields.set(id, fieldValue(el))
+        // A named field may have an opt-in switch that must travel with its text.
+        if (el.name) for (const [other, key] of inputs) {
+            if (pairedWith(other, el)) fields.set(key, fieldValue(other))
+        }
         persist()
     }
     const observer = new MutationObserver(() => { if (fields.size) refresh() })
@@ -107,9 +119,20 @@ export function watchForm(root, key, notify) {
             }
         },
         restore() {
-            for (const [el, id] of controls(root)) {
-                if (el.disabled || !fields.has(id) || touched.has(el)) continue
-                const value = fields.get(id)
+            // Input handlers can update related fields. Keep the original decisions throughout Restore.
+            const inputs = controls(root), saved = new Map(fields)
+            for (const [el, id] of inputs) {
+                if (el.disabled || touched.has(el)) continue
+                const paired = el.type === 'checkbox' && [...inputs].some(([text, key]) => pairedWith(el, text) && saved.has(key))
+                if (!saved.has(id) && !paired) continue
+                const value = saved.get(id)
+                if (el.type === 'checkbox') {
+                    // A missing or unrecognised decision never opts the user in.
+                    el.checked = value === 'true'
+                    el.dispatchEvent(new Event('input', { bubbles: true }))
+                    el.dispatchEvent(new Event('change', { bubbles: true }))
+                    continue
+                }
                 if (el.tagName === 'SELECT' && ![...el.options].some(o => o.value === value)) continue
                 el.value = value
                 el.dispatchEvent(new Event(el.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }))

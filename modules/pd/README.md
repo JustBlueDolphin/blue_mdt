@@ -12,6 +12,8 @@ Police use **PD Command**. EMS, Justice, civil services and legal defence use **
 4. Use **Log training** for a pass, attendance or a follow-up. Write what happened and what to do next. The trainee can use **Dashboard → My training → My file** to read the instructions. Only that person's counts appear on their dashboard. An authorised trainer can choose **Complete** and record the result. The original entry stays in history.
 5. Use **Assign role** or **Remove role** for individual access. New assignments require qualifying employment and apply with the matching active job. **Employment** changes the Qbox grade. Neither a promotion nor a certification grants an MDT role.
 
+If a promotion moves a trainee off your filtered page, the open training form stays with that person. The MDT checks their file again before enabling Save. A temporary lookup failure keeps your notes in memory so you can choose **Check access again**. Losing access closes the form. Closing it yourself also discards any unsaved notes.
+
 **Due in 30 days** and **Expired** count awards. **Follow-ups** counts unfinished training entries. One person can contribute several entries to a queue and appears once in its directory. Renewing a due award preserves the remaining days. Renewing after expiry starts a fresh term. Editing the catalogue leaves existing expiry dates intact. Archiving stops new issues and renewals. A revocation requires a reason. Restore an archived entry before reissuing it.
 
 ## Police employment
@@ -25,7 +27,7 @@ Sign on with the police job you intend to manage. **PD Command** reads its grade
 
 Use **Employment** for grade changes. With `qbx:setjob_replaces` enabled, the Qbox `/setjob` command can remove the old job before adding it back. That removal expires the job’s individual roles.
 
-The server checks the live job, the officer's visible record and the expected grade before saving. If another supervisor has already changed a grade, reload the file and review the latest decision. For a hire, the server checks the candidate's identity, location and employment again after consent.
+The server checks the live job, the officer's visible record and the expected grade before saving. If another supervisor has already changed a grade, reload the file and review the latest decision. For a hire, the server checks the candidate's identity, location and employment again after consent. An officer can rejoin one job while keeping another in the same department. Rehiring does not restore individual roles removed at dismissal.
 
 For online officers, a promotion or demotion preserves duty on the active police job. If Qbox cannot confirm the original duty status, the MDT records that warning and asks the manager to verify it with the officer. The grade is already saved. A rank change on a secondary job leaves the active job alone.
 
@@ -48,6 +50,8 @@ An on-duty police boss can open **PD Command → Ranks and pay** with `pd.pay`. 
 Choose a grade, edit its title and whole-dollar amount per Qbox paycheck, give a reason and choose **Review change → Save grade**. The default maximum is $10,000 per paycheck in `config/server.lua`. Zero is allowed. The new title appears on the roster and employment screen. The access role keeps its name and grants. Qbox handles the pay interval and payment. No additional paycheck loop is installed.
 
 The MDT keeps the existing grade numbers and flags. It calls Qbox's [runtime grade export](https://github.com/Qbox-project/qbx_core/blob/main/server/groups.lua) with file writes disabled, verifies the result and stores overrides in `blue_mdt_pd_pay` from migration 004. A restart reapplies compatible overrides. A grade edited outside the MDT can produce a conflict. Reload and check its current details before clearing the override. A conflicting reset keeps the external values. Otherwise **Restore Qbox default → Clear override** returns the grade to its recorded starting values. Clear overrides before removing the resource or changing the associated job.
+
+Management lists the affected jobs and grades before you raise a minimum grade, remove or share a job, or change the department type. An authorised boss on duty in the affected job can review the overrides there or in **PD Command → Ranks and pay**. Compare the current and restored values, confirm **Clear override**, then save the department change separately. If an older mapping has already excluded a grade, you can still clear its override while the job belongs exclusively to that police department.
 
 ## Police units
 

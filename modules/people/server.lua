@@ -267,29 +267,43 @@ mdt.callback('people.vehicles', { perm = 'people.vehicles', read = true }, funct
     if not row then return nil, err end
     if GetResourceState('blue_vin') ~= 'started' then return nil, 'vin_unavailable' end
     local page = v.page(data, 10)
-    local ok, result = pcall(function() return exports.blue_vin:SearchRecords({ citizenid = row.citizenid, page = page.page, limit = page.perPage }) end)
-    if not allowed(a, 'people.vehicles', 'person', row.citizenid) then return nil, 'no_permission' end
-    if not ok or type(result) ~= 'table' or type(result.records) ~= 'table' then return nil, 'vin_unavailable' end
-    local ids, cars, rows = {}, {}, {}
-    for _, car in ipairs(result.records) do
-        if type(car) == 'table' and type(car.vin) == 'string' and #car.vin == 17 and car.vin:match('^%w+$')
-            and (not car.scratched or car.scratched == 0) and car.status ~= 'scratched' and car.status ~= 'scrapped'
-            and (not car.citizenid or car.citizenid == row.citizenid) then
-            ids[#ids + 1], cars[#cars + 1] = 'v:' .. car.vin, car
+    -- Registry pagination precedes MDT visibility. Count visible cars in VIN
+    -- order across provider batches, keeping only the requested window.
+    local rows, visible, scanned, expected = {}, 0, 0, nil
+    for batch = 1, 10000 do -- blue_vin caps SearchRecords at page 10000, 100 cars per request.
+        local ok, result = pcall(function()
+            return exports.blue_vin:SearchRecords({ citizenid = row.citizenid, page = batch, limit = 100 })
+        end)
+        if not allowed(a, 'people.vehicles', 'person', row.citizenid) then return nil, 'no_permission' end
+        if not ok or type(result) ~= 'table' or type(result.records) ~= 'table' then return nil, 'vin_unavailable' end
+        local total = v.int(result.total, 0) or #result.records
+        if expected and total ~= expected then return nil, 'stale' end
+        expected = total
+        local ids, cars = {}, {}
+        for _, car in ipairs(result.records) do
+            if type(car) == 'table' and type(car.vin) == 'string' and #car.vin == 17 and car.vin:match('^%w+$')
+                and (not car.scratched or car.scratched == 0) and car.status ~= 'scratched' and car.status ~= 'scrapped'
+                and (not car.citizenid or car.citizenid == row.citizenid) then
+                ids[#ids + 1], cars[#cars + 1] = 'v:' .. car.vin, car
+            end
         end
-    end
-    -- As on the timeline, a registry entry may not yet have an MDT record.
-    local records, why = mdt.records.envelopes('vehicle', ids)
-    if why or GetResourceState('blue_vin') ~= 'started' then return nil, 'vin_unavailable' end
-    for i, car in ipairs(cars) do
-        local record = records[ids[i]]
-        if not record or mdt.can(a, 'vehicle.view', record, { silent = true }) then
-            rows[#rows + 1] = { vin = car.vin, plate = car.plate, model = car.model, status = car.status }
+        -- A registration may not yet have an MDT file.
+        local records, why = mdt.records.envelopes('vehicle', ids)
+        if why or GetResourceState('blue_vin') ~= 'started' then return nil, 'vin_unavailable' end
+        for i, car in ipairs(cars) do
+            local record = records[ids[i]]
+            local inPage = visible >= page.offset and #rows < page.perPage
+            if not record or mdt.can(a, 'vehicle.view', record, { silent = true, nowatch = not inPage }) then
+                visible = visible + 1
+                if inPage then rows[#rows + 1] = { vin = car.vin, plate = car.plate, model = car.model, status = car.status } end
+            end
         end
+        scanned = scanned + #result.records
+        if scanned == total then break end
+        if scanned > total or #result.records == 0 or batch == 10000 then return nil, 'vin_unavailable' end
     end
     if not allowed(a, 'people.vehicles', 'person', row.citizenid) then return nil, 'no_permission' end
-    local hidden = #result.records - #rows
-    return v.pageResult(rows, math.max(#rows, (tonumber(result.total) or #result.records) - hidden), page)
+    return v.pageResult(rows, visible, page)
 end)
 mdt.callback('people.properties', { perm = 'people.properties', read = true }, function(a, data)
     local row, err = person(a, data.id, 'people.properties')
@@ -398,6 +412,9 @@ local function columns(kind, alias)
     return out .. ',' .. p .. 'fine,' .. p .. 'jail_months,' .. p .. 'points,' .. p .. 'reduction,' .. p .. 'fine_status,' .. p .. 'jail_status,' .. p .. 'destination_status,' .. p .. 'destination'
 end
 local warrantRights = require('modules.people.warrants')(mdt, { person = person, charges = charges, changed = changed, mayCreate = mayCreate, uuid = uuid })
+mdt.callback('people.sentenceOptions', { perm = 'people.view', read = true }, function(a, data)
+    return require('modules.people.booking').sentenceOptions(a, data, mayCreate)
+end)
 -- What the list can be narrowed to. Expiry is a matter of time, not a stored step.
 local STATUS <const> = {
     open = "d.status='open' AND d.expires_at>NOW()", expired = "(d.status='expired' OR d.status='open' AND d.expires_at<=NOW())",
@@ -455,13 +472,17 @@ mdt.callback('people.record', { custom = true, read = true, reason = 'Checks the
     if not allowed(a, perms[kind] .. '.view', kind, id) then return nil, 'no_permission' end
     row.charges, row.tags, row.visibility = v.json(row.charges, {}), env and env.tags or {}, env and env.visibility
     if kind == 'warrant' then
-        local more = MySQL.single.await([[SELECT status,request_actor,source_report,reason,decided_name,decided_note,
+        local more = MySQL.single.await([[SELECT status,request_actor,source_report,report_id,reason,decided_name,decided_note,
             UNIX_TIMESTAMP(decided_at) AS decided_at FROM blue_mdt_people_warrants WHERE id=?]], { id })
         if not more then return nil, 'not_found' end
         row.reason, row.decided_name, row.decided_note, row.decided_at = more.reason, more.decided_name, more.decided_note, more.decided_at
         row.mine = more.request_actor == a.citizenid
         if more.source_report and mdt.can(a, 'reports.view', { type = 'report', id = more.source_report }, { silent = true }) then row.report = more.source_report end
-        more.id = id
+        if more.status == 'served' and not row.scope and more.report_id
+            and allowed(a, 'people.view', 'person', row.citizenid, true) and allowed(a, 'reports.view', 'report', more.report_id, true) then
+            row.arrestReport = more.report_id
+        end
+        more.id, more.citizenid, more.scope = id, row.citizenid, row.scope
         row.can = warrantRights(a, more)
     else
         row.outcome = v.json(row.outcome, nil)
@@ -482,7 +503,10 @@ mdt.callback('people.record', { custom = true, read = true, reason = 'Checks the
     return row
 end)
 
-require('modules.people.sentencing')(mdt, { person = person, charges = charges, changed = changed, mayCreate = mayCreate, uuid = uuid })
+-- Reserved value outside the business job alphabet. An empty destination removes the fine.
+local cityDestination <const> = '@city'
+require('modules.people.sentencing')(mdt, { person = person, charges = charges, changed = changed,
+    mayCreate = mayCreate, uuid = uuid, cityDestination = cityDestination })
 mdt.stats.provide('warrants.open', function(a)
     local policy, params = mdt.sqlFilter(a, 'warrants.view', 'warrant', 'r')
     return { value = MySQL.scalar.await("SELECT COUNT(*) FROM blue_mdt_people_warrants w JOIN blue_mdt_records r ON r.record_type='warrant' AND r.record_id=w.id WHERE w.status='open' AND w.expires_at>NOW() AND " .. policy, params) or 0, hint = 'Unserved, unexpired warrants' }
@@ -496,11 +520,13 @@ mdt.callback('people.settings', { perm = 'people.manage', read = true }, functio
 end)
 mdt.callback('people.saveSettings', { perm = 'people.manage' }, function(a, data)
     local destination = data.destination == '' and '' or v.text(data.destination, 64)
-    if not destination or destination ~= '' and not destination:match('^[%w_]+$') then return nil, 'bad_request' end
+    if not destination or destination ~= '' and destination ~= cityDestination and not destination:match('^[%w_]+$') then return nil, 'bad_request' end
     if not a.superadmin and not mdt.access.isSteward('person', a.primary) then return nil, 'no_permission' end
     return require('server.core.serial')('people:settings', function()
         if not mdt.can(a, 'people.manage', mdt.records.envelope('people_settings', 'fines') and { type = 'people_settings', id = 'fines' } or nil) then return nil, 'no_permission' end
-        if destination ~= '' then
+        if destination == cityDestination then
+            if GetResourceState('blue_city') ~= 'started' then return nil, 'city_unavailable' end
+        elseif destination ~= '' then
             if GetResourceState('blue_business') ~= 'started' then return nil, 'business_unavailable' end
             local ok, permitted = pcall(function() return exports.blue_business:Can(a.source, destination, 'bank.deposit') end)
             if not ok or not permitted then return nil, 'no_permission' end

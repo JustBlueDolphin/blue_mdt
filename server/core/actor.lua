@@ -75,7 +75,7 @@ local function jobLevel(job)
     if job.name and type(level) == 'number' and level >= 0 and level % 1 == 0 then return level end
 end
 
----@param src integer
+---@param src integer? Absent for a job snapshot.
 ---@param data table current Qbox PlayerData
 ---@return MdtActor?
 local function build(src, data)
@@ -98,7 +98,7 @@ local function build(src, data)
         gradeKnown = level ~= nil,
         gradeLabel = type(job.grade) == 'table' and job.grade.name or '',
         onduty = onduty,
-        superadmin = isSuperAdmin(src, data.citizenid),
+        superadmin = src ~= nil and isSuperAdmin(src, data.citizenid),
         memberships = {},
         departments = {},
         member = false,
@@ -168,15 +168,23 @@ local function build(src, data)
     return self
 end
 
+-- Evaluate one qualifying job on duty. Snapshots have no player source,
+-- session or super-admin override, and cannot authorise a write.
+function actor.jobSnapshot(citizenid, job, grade)
+    return build(nil, { citizenid = citizenid, job = { name = job or '', grade = { level = grade }, onduty = true } })
+end
+
 -- A Qbox notification can arrive after the live job has changed. Recheck
 -- named assignments immediately, including entry into a newly eligible job.
--- Legacy departments continue to refresh on their normal Qbox events.
-local function changedJob(a, job)
+-- Unit scans check the current job, grade and duty in the same player lookup.
+-- Other legacy callers continue to refresh on their normal Qbox events.
+local function changedJob(a, job, refreshDuty)
     job = job or {}
     local name = job.name or 'unemployed'
     local level = jobLevel(job)
     if a.job == name and a.grade == (level or 0) and a.gradeKnown == (level ~= nil)
         and a.onduty == (job.onduty == true) then return false end
+    if refreshDuty == true then return true end
     for id in pairs(a.memberships) do
         local dept = departments.get(id)
         if dept and dept.roleBased then return true end
@@ -190,8 +198,9 @@ end
 
 ---The actor for a player, built on first use.
 ---@param src integer
+---@param refreshDuty boolean? Unit listings need shift changes even before a legacy job event arrives.
 ---@return MdtActor?
-function actor.get(src)
+function actor.get(src, refreshDuty)
     local player = exports.qbx_core:GetPlayer(src)
     if blocked[src] then
         local b = blocked[src]
@@ -206,7 +215,7 @@ function actor.get(src)
     local cached = cache[src]
     if cached and cached.citizenid == player.PlayerData.citizenid and cached.generation == (generations[src] or 0) then
         -- Staff rank can change without a job event (ACE granted or taken at runtime): rebuild then.
-        if cached.superadmin == isSuperAdmin(src, cached.citizenid) and not changedJob(cached, player.PlayerData.job) then return cached end
+        if cached.superadmin == isSuperAdmin(src, cached.citizenid) and not changedJob(cached, player.PlayerData.job, refreshDuty) then return cached end
         actor.invalidate(src)
     end
 
