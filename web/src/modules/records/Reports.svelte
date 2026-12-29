@@ -1,7 +1,6 @@
 <script>
     import { Button } from '$kit'
     import Toggle from '$lib/components/Toggle.svelte'
-    import { website } from '$lib/browser.js'
     import { call } from '$lib/api.js'
     import { ago } from '$lib/format.js'
     import { open, consumeIntent } from '$lib/router.svelte.js'
@@ -68,7 +67,7 @@
         </div>
         <div class="report-buttons">
             {#if can('reports.create')}
-                {#if !website}<Button variant="subtle" onclick={trafficStop}><Icon name="car" size={16} /> Traffic stop</Button>{/if}
+                <Button variant="subtle" onclick={trafficStop}><Icon name="car" size={16} /> Traffic stop</Button>
                 <Button onclick={() => (creating = true)}><Icon name="plus" size={16} /> New report</Button>
             {/if}
         </div>

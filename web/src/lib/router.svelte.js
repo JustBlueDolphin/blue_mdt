@@ -1,4 +1,3 @@
-import { storage } from './storage.js'
 // Tabs. Every open page is a tab; opening a page that is already open focuses it. The layout (open tabs) is
 // saved per person so the MDT reopens where they left it.
 import { drainEditors } from './editorLifecycle.js'
@@ -242,9 +241,9 @@ let timer, pending
 function save() {
     const key = storageKey()
     if (!key || !session.me.onduty && !session.me.superadmin) return
-    const layout = snapshot(router, Date.now(), session.layout)
+    const layout = snapshot(router, Date.now())
     const text = JSON.stringify(layout)
-    try { storage.setItem(key, text) } catch { /* also sent to the server */ }
+    try { localStorage.setItem(key, text) } catch { /* also sent to the server */ }
     clearTimeout(timer)
     pending = { key, layout: JSON.parse(text) }
     timer = setTimeout(flushLayout, 450)

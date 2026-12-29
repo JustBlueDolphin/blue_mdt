@@ -32,7 +32,7 @@ local function judicial(a, action)
     if not dept or dept.type ~= 'doj' or not holds(a, 'people.view') or not holds(a, 'sentences.view')
         or not holds(a, 'sentences.' .. action) then return false end
     if action ~= 'expunge' and (not m.admin or not holds(a, 'sentences.expunged')) then return false end
-    local player = exports.qbx_core:GetPlayer(a.gameSource or a.source)
+    local player = exports.qbx_core:GetPlayer(a.source)
     local data = player and player.PlayerData
     local job = data and data.job
     return job and data.citizenid == a.citizenid and job.onduty == true and job.name == a.job

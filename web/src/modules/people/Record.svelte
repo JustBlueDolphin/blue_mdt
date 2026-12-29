@@ -1,7 +1,6 @@
 <script>
     // One warrant or one sentence.
     import { Button } from '$kit'
-    import { website } from '$lib/browser.js'
     import { call, errorText, onPush, orderErrors, statusText, WARRANT_STATUS } from './api.js'
     import { arrestDraft, arrestOnWarrant } from './arrest.js'
     import { close, open, setTitle } from '$lib/router.svelte.js'
@@ -214,8 +213,8 @@
                         <Button disabled={busy} onclick={sign}><Icon name="check" size={16} /> Sign</Button>
                     {/if}
                 {/if}
-                {#if !website && record.canCollect && record.fine_status === 'outstanding'}<Button disabled={busy} onclick={() => act('people.collectFine')}>Collect fine now</Button>{/if}
-                {#if !website && record.canJail && record.jail_status === 'manual_required'}<Button disabled={busy} onclick={() => act('people.applyJail')}>Apply jail</Button>{/if}
+                {#if record.canCollect && record.fine_status === 'outstanding'}<Button disabled={busy} onclick={() => act('people.collectFine')}>Collect fine now</Button>{/if}
+                {#if record.canJail && record.jail_status === 'manual_required'}<Button disabled={busy} onclick={() => act('people.applyJail')}>Apply jail</Button>{/if}
             </div>
         </header>
 

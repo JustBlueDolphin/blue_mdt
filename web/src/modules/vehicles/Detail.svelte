@@ -1,7 +1,6 @@
 <script>
     import { historyText, historyBuyer } from './history.js'
     import { Button } from '$kit'
-    import { website } from '$lib/browser.js'
     import { call, emitPush, errorText, onPush } from '$lib/api.js'
     import { throttledReload } from '$lib/reload.js'
     import { can, session } from '$lib/session.svelte.js'
@@ -159,7 +158,7 @@
                     {#if record.can?.edit && record.subject !== 'Scratched VIN'}
                         <Button disabled={busy || !title.trim()} onclick={() => bolo(record.status === 'open' ? 'closed' : 'open')}>{record.status === 'open' ? 'Close BOLO' : 'Reopen BOLO'}</Button>
                     {/if}
-                {:else if !website && kind === 'impound' && record.can?.release && record.can?.edit && record.status === 'active' && !record.policeHold}
+                {:else if kind === 'impound' && record.can?.release && record.can?.edit && record.status === 'active' && !record.policeHold}
                     <Button disabled={busy} onclick={() => action('impound.release')}>Release and waive fees</Button>
                 {/if}
             </div>
@@ -267,7 +266,7 @@
                             {:else}<Badge status={status(record.status)} />{/if}
                             {#if record.policeHold}<p class="text-sm text-danger">Police hold by {record.policeHold.label} • {record.policeHold.reason}. Lift it on the vehicle page before release.</p>{/if}
                         </Card>
-                        {#if !website && record.can?.manage && resolving}
+                        {#if record.can?.manage && resolving}
                             <Card title="Reconcile impound">
                                 <TextField label="Reconciliation reason" bind:value={resolutionReason} />
                                 <div class="flex flex-wrap gap-2">

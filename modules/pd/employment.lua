@@ -16,17 +16,16 @@ end
 -- Mirror qbx_management for each action. A running business service that refuses
 -- or fails a check must never fall back to a boss flag.
 function employment.allowed(a, dept, action, businessPermission)
-    if a.web and (not a.gameSource or action == 'hire') then return false end
     if not dept or dept.type ~= 'police' or not policy.current(a, dept, action) then return false end
     local status = GetResourceState('blue_business')
     if status == 'starting' then return false end
     if status == 'started' then
         local ok, allowed = pcall(function()
-            return exports.blue_business:Can(a.gameSource or a.source, a.job, businessPermission or ('staff.' .. action))
+            return exports.blue_business:Can(a.source, a.job, businessPermission or ('staff.' .. action))
         end)
         return ok and allowed == true and policy.current(a, dept, action) == true
     end
-    local data = player(a.gameSource or a.source)
+    local data = player(a.source)
     return data ~= nil and data.citizenid == a.citizenid and data.job ~= nil
         and data.job.name == a.job and data.job.isboss == true
 end

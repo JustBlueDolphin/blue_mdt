@@ -1,4 +1,3 @@
-import { storage } from '../../storage.js'
 // One live document: a Yjs doc and awareness synced through client Lua and the server room.
 //   NUI --docUpdate/docAwareness--> client --net event--> server (checks, merges) --> other editors
 import { onMessage } from '$kit'
@@ -34,15 +33,15 @@ const drafts = new Map()
 // can precede the SQL checkpoint, so compare against the next room snapshot before clearing.
 function readJournal(key) {
     try {
-        const raw = storage.getItem('blue_mdt.doc.' + key)
+        const raw = localStorage.getItem('blue_mdt.doc.' + key)
         if (raw) return fromB64(raw)
     } catch { /* memory drafts still work */ }
 }
 
 function writeJournal(key, update) {
     try {
-        if (update) storage.setItem('blue_mdt.doc.' + key, toB64(update))
-        else storage.removeItem('blue_mdt.doc.' + key)
+        if (update) localStorage.setItem('blue_mdt.doc.' + key, toB64(update))
+        else localStorage.removeItem('blue_mdt.doc.' + key)
         return true
     } catch { return false }
 }

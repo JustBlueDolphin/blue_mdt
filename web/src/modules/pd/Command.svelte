@@ -1,7 +1,6 @@
 <script>
     import { untrack } from 'svelte'
     import { Button } from '$kit'
-    import { website } from '$lib/browser.js'
     import { onPush } from '$lib/api.js'
     import { throttledReload } from '$lib/reload.js'
     import { getPage } from '$lib/registry.js'
@@ -166,7 +165,7 @@
         <nav aria-label={title} class="flex flex-wrap items-center gap-2">
             <Chips options={sections} all={null} value={section} onchange={value => section = value} />
             <div class="links">
-                {#if !website && police && data?.can.hire}
+                {#if police && data?.can.hire}
                     <Button size={router.dock ? 'sm' : 'md'} onclick={() => edit('hire')}><Icon name="plus" size={15} />Hire officer</Button>
                 {/if}
                 {#if police && data?.can.pay}

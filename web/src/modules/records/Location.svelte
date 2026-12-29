@@ -1,6 +1,5 @@
 <script>
     import { Button } from '$kit'
-    import { website } from '$lib/browser.js'
     import { call, errorText } from '$lib/api.js'
     import { can } from '$lib/session.svelte.js'
     import { toast } from '$lib/ui.svelte.js'
@@ -23,7 +22,7 @@
 
 <div class="flex flex-wrap items-end gap-2">
     <TextField label="Location" class="min-w-32 flex-1" bind:value maxlength={160} {disabled} placeholder="Street, area or postal" />
-    {#if !website && !disabled && can('reports.view')}
+    {#if !disabled && can('reports.view')}
         <Button variant="subtle" disabled={busy} onclick={locate}>{busy ? 'Locating…' : 'My location'}</Button>
     {/if}
 </div>

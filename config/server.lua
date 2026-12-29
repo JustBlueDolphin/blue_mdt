@@ -1,9 +1,6 @@
 -- Stock Qbox release settings. Made with AI for blue_mdt.
 -- Server only. Grant blue_mdt.admin to trusted administrators in your ACE rules.
 return {
-    -- Leave off for F11 only. For private staff access, follow docs/BROWSER.md before changing server.cfg.
-    web = { enabled = false, name = 'Public Safety MDT', port = 5215 },
-
     superAdmin = {
         ace = 'blue_mdt.admin',
         citizenids = {},

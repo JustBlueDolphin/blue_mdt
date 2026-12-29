@@ -1,5 +1,4 @@
 return function(shared)
-    local api = shared.api
     local serial = shared.serial
     local config = shared.config
     local collab = shared.collab
@@ -30,7 +29,7 @@ return function(shared)
                     for _, src in ipairs(expired) do
                         local m = room.members[src] -- an earlier leave can await: re-read and re-check each one
                         if m then
-                            if same(src, m) then api.document('blue_mdt:client:docClosed', src, room.key, 'idle', { token = m.token }) end
+                            if same(src, m) then TriggerClientEvent('blue_mdt:client:docClosed', src, room.key, 'idle', { token = m.token }) end
                             leaveLocked(src, room.key)
                         end
                     end

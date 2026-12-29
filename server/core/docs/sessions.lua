@@ -120,7 +120,7 @@ return function(shared)
             room.stateBytes = state and #state or 0
             budget.bytes = budget.bytes - room.stateBytes
             m.delivering = true
-            api.document('blue_mdt:client:docState', a.source, room.key, { token = m.token, state = state, policy = policy.generation }, nil, true)
+            TriggerLatentClientEvent('blue_mdt:client:docState', a.source, 200000, room.key, { token = m.token, state = state, policy = policy.generation })
             return true
         end)
     end)

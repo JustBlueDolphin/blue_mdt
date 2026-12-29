@@ -143,8 +143,8 @@ removed entirely. Use checked mutations for domain records and checked access/ta
 ```
 
 The active Qbox job must meet the department’s minimum grade to activate job-scoped assignments and
-any automatic base role. Previously unrestricted assignments retain their own scope. Duty rules apply,
-including the [configured browser exception](BROWSER.md#decide-who-can-keep-working-after-disconnecting).
+any automatic base role. Previously unrestricted assignments retain their own scope. A current FiveM player is required.
+Each department’s duty rules apply to its assignments.
 Only active departments can grant permissions. A denial on a held role still counts while off duty.
 Use `mdt.can` for authorisation. Neither the Qbox grade nor a role’s delegation priority implies a grant.
 

@@ -1,6 +1,5 @@
 <script>
     import { Button } from '$kit'
-    import { website } from '$lib/browser.js'
     import { call, errorText, onPush } from '$lib/api.js'
     import { config } from '$lib/config.js'
     import { ago } from '$lib/format.js'
@@ -120,7 +119,7 @@
         </header>
 
         {#if profile.identityOnly}
-            <p class="text-sm text-muted">{website ? 'Go on duty in game to see your full profile.' : 'Go on duty to see your full profile.'}</p>
+            <p class="text-sm text-muted">Go on duty to see your full profile.</p>
         {:else}
         <div class="cols">
             <div>

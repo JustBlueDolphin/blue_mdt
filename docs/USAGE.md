@@ -4,10 +4,6 @@
 
 [Installation](../README.md#install) · [Feature coverage](FEATURES.md) · [Department guide](DEPARTMENTS.md) · [Back to the README](../README.md)
 
-If your server uses the [private staff website](BROWSER.md#private-staff-setup), connect to Tailscale with your approved account, stay in FiveM and remain on duty. Open **MDT tools → Browser access** in game. Use **Get pairing code** and enter it only at the displayed address. The code works once for two minutes. Never share it. This option appears only on servers with browser access enabled.
-
-In a browser, drop a JPEG, PNG or WebP onto an editable photo field, check the preview and choose **Upload image**. Use **MDT tools → Sign out** when finished.
-
 ## Get oriented
 
 Choose your Qbox job and go on duty. Open **Watch MDT** with **F11** or `/mdt`. Check your character and callsign. Read and sign any required notices before starting work. Signing records your character and the version you read. You can still close the MDT.

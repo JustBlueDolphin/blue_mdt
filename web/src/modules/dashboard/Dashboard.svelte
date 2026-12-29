@@ -1,7 +1,6 @@
 <script>
     import { throttledReload } from '$lib/reload.js'
     import { call, errorText, onPush } from '$lib/api.js'
-    import { website } from '$lib/browser.js'
     import { ago } from '$lib/format.js'
     import Work from './Work.svelte'
     import { open, router } from '$lib/router.svelte.js'
@@ -82,7 +81,7 @@
         </div>
         {#if getPage('report-new')}
             <div class="dash-actions">
-                {#if !website && session.me?.departments?.some(d => d.primary && d.type === 'police')}
+                {#if session.me?.departments?.some(d => d.primary && d.type === 'police')}
                     <Button variant="subtle" onclick={trafficStop}><Icon name="car" size={16} /> Traffic stop</Button>
                 {/if}
                 <Button onclick={() => open('report-new')}><Icon name="plus" size={16} /> New report</Button>

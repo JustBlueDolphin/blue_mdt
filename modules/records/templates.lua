@@ -2,7 +2,7 @@
 -- import, HTML, reference hydration or client-selected source record.
 local mdt = require 'server.mdt'
 local v = mdt.validate
--- The server and browser use the same starter text. Sorting is a display preference only:
+-- The server and tablet use the same starter text. Sorting is a display preference only:
 -- an existing department slot always wins, even if its job or short code has changed.
 local catalogue = json.decode(LoadResourceFile(GetCurrentResourceName(), 'modules/records/templates.json'))
 local slots, keys = catalogue.templates, {}

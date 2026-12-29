@@ -1,7 +1,6 @@
 <script>
     import { untrack } from 'svelte'
     import { Button } from '$kit'
-    import { website } from '$lib/browser.js'
     import { call, onPush } from '$lib/api.js'
     import { can } from '$lib/session.svelte.js'
     import { router } from '$lib/router.svelte.js'
@@ -36,15 +35,9 @@
 
     async function find(term = query, number = run?.id) {
         const token = ++request
+        busy = true
         error = ''
         rows = []
-        if (website && !term.trim()) {
-            busy = false
-            searched = ''
-            run = null
-            return
-        }
-        busy = true
         try {
             const result = await call('medical.search', { query: term, call: number || undefined })
             if (request !== token) return
@@ -79,7 +72,7 @@
         }
     }
     $effect(() => {
-        const id = params.id, number = website ? undefined : params.call
+        const id = params.id, number = params.call
         const intensive = params.view === 'icu' && can('medical.icu')
         if (clinical) untrack(() => {
             view = intensive ? 'icu' : 'patients'
@@ -88,7 +81,7 @@
             run = null
             callId = String(number ?? '')
             if (id) select(id)
-            else if (!intensive) find(website ? query : '', number)
+            else if (!intensive) find('', number)
         })
     })
     $effect(() => onPush('policy.changed', () => {
@@ -119,15 +112,13 @@
                     <span class="shrink-0">Find patient</span>
                     <SearchInput class="w-64 min-w-0 font-normal" bind:value={query} placeholder="Name or citizen ID" onsearch={(term) => find(term)} delay={200} />
                 </label>
-                {#if !website}<Button onclick={() => { query = ''; find('') }}><Icon name="users" size={16} /> Nearby</Button>{/if}
+                <Button onclick={() => { query = ''; find('') }}><Icon name="users" size={16} /> Nearby</Button>
             </div>
-            {#if !website}
-                <div data-no-draft class="flex items-center gap-2">
-                    <input class="h-9 w-28 bg-card px-3 text-sm" aria-label="Call number" placeholder="Call #" maxlength={10} bind:value={callId}
-                        onkeydown={(e) => e.key === 'Enter' && find(query, callId)} />
-                    <Button variant="subtle" disabled={!callId || busy} onclick={() => find(query, callId)}><Icon name="link" size={16} /> Link call</Button>
-                </div>
-            {/if}
+            <div data-no-draft class="flex items-center gap-2">
+                <input class="h-9 w-28 bg-card px-3 text-sm" aria-label="Call number" placeholder="Call #" maxlength={10} bind:value={callId}
+                    onkeydown={(e) => e.key === 'Enter' && find(query, callId)} />
+                <Button variant="subtle" disabled={!callId || busy} onclick={() => find(query, callId)}><Icon name="link" size={16} /> Link call</Button>
+            </div>
             {@render navigation()}
         </header>
 
@@ -142,7 +133,7 @@
             </div>
         {/if}
 
-        <Card title={website || searched ? 'Search results' : 'Patients within 5 m'} count={busy || error || (website && !searched) ? null : rows.length}>
+        <Card title={searched ? 'Search results' : 'Patients within 5 m'} count={busy || error ? null : rows.length}>
             {#snippet actions()}
                 {#if searched}<span class="text-[13px] text-dim">Up to 12 matches</span>{/if}
             {/snippet}
@@ -151,8 +142,6 @@
                 <div><Button size="sm" onclick={callId ? unlink : () => find()}>{callId ? 'Search without a call' : 'Try again'}</Button></div>
             {:else if busy}
                 <p class="text-sm text-dim">Finding patients…</p>
-            {:else if website && !searched}
-                <p class="text-sm text-dim">Search by name or citizen ID to open a patient file.</p>
             {:else}
                 {#each rows as row (row.id)}
                     <div class="row">

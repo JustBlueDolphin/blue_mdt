@@ -30,7 +30,7 @@ return function(shared)
                     if room then
                         for src, m in pairs(room.members) do
                             clearTransfer(m)
-                            if same(src, m) then api.document('blue_mdt:client:docClosed', src, key, 'not_found', { token = m.token, policy = policy.generation }) end
+                            if same(src, m) then TriggerClientEvent('blue_mdt:client:docClosed', src, key, 'not_found', { token = m.token, policy = policy.generation }) end
                             if memberOf[src] then memberOf[src][key] = nil end
                         end
                         collab:collabClose(key)
@@ -51,13 +51,13 @@ return function(shared)
             if room.members[src] == m then
                 local a = actor.get(src)
                 if not a or not authorised(room, src) then
-                    if same(src, m) then api.document('blue_mdt:client:docClosed', src, room.key, 'restricted', { token = m.token }) end
+                    if same(src, m) then TriggerClientEvent('blue_mdt:client:docClosed', src, room.key, 'restricted', { token = m.token }) end
                     leaveLocked(src, room.key)
                 else
                     local edit = editable(room, src)
                     if room.members[src] == m and edit ~= m.edit then
                         m.edit = edit
-                        if same(src, m) then api.document('blue_mdt:client:docAccess', src, room.key, edit, { token = m.token }) end
+                        if same(src, m) then TriggerClientEvent('blue_mdt:client:docAccess', src, room.key, edit, { token = m.token }) end
                         pushPresence(room)
                     end
                 end

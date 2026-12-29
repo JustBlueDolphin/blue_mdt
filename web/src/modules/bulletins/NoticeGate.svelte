@@ -10,7 +10,7 @@
     import { markNotice, noticeError } from './notice.js'
 
     let { children, onexit } = $props()
-    const eligible = $derived(session.open && session.mode === 'mdt' && session.me?.onduty && (session.me.jobOnDuty !== false || session.me.webDesk) &&
+    const eligible = $derived(session.open && session.mode === 'mdt' && session.me?.onduty && session.me.jobOnDuty !== false &&
         !session.me?.superadmin && session.modules.includes('bulletins') && can('bulletins.view'))
     let mounted = $state(false)
     let checked = $state(-1)

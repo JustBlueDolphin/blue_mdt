@@ -31,19 +31,6 @@ local function key()
     return value:match('^%s*([^%s%c]+)%s*$')
 end
 
--- Browser files are posted by the Node service, never as large net events.
--- Supply only convar names to the local service. No key enters the web build.
-function upload.webConfig()
-    if config.endpoint ~= 'https://api.arkser.com/api/v3/file/base64' then return end
-    return { convar = config.convar, legacyConvar = config.legacyConvar, maxBytes = math.min(config.maxBytes, 4 * 1024 * 1024) }
-end
-
-function upload.capabilities(a)
-    if not a.web then return { capture = upload.available() } end
-    local settings = upload.webConfig()
-    return { capture = false, files = settings ~= nil and key() ~= nil, maxBytes = settings and settings.maxBytes }
-end
-
 ---Whether the capture button should show.
 ---@return boolean
 function upload.available()
@@ -100,34 +87,6 @@ local function post(body, token)
     return tonumber(result[1]) or 0, validate.json(result[2], nil)
 end
 
-local function approved(url)
-    local trusted = (config.imageHost and validate.imageUrl(url, config.imageHost))
-        or (config.legacyImageHost and validate.imageUrl(url, config.legacyImageHost))
-    return trusted and validate.imageUrl(url)
-end
-
-local lastFile = {}
--- Both sides of a file transfer recheck the actor and its specific purpose.
--- The URL comes from the local service, never from the browser's request body.
-function upload.browser(a, data)
-    if not a.web or not actor.current(a) then return nil, 'no_access' end
-    local def = purposes[data.purpose]
-    if not def then return nil, 'bad_request' end
-    if def.permission and not access.can(a, def.permission) then return nil, 'no_permission' end
-    if not upload.webConfig() or not key() then return nil, 'upload_unavailable' end
-    if data.finished then
-        if not approved(data.url) then return nil, 'upload_host' end
-        return { url = data.url }
-    end
-    local now = os.time()
-    for cid, at in pairs(lastFile) do
-        if now - at >= config.cooldown then lastFile[cid] = nil end
-    end
-    if lastFile[a.citizenid] then return nil, 'cooldown' end
-    lastFile[a.citizenid] = now
-    return true
-end
-
 ---Uploads a data URI (data:image/...;base64,...) to Arkser and returns its public URL.
 ---@param dataUri string
 ---@param filename string
@@ -158,7 +117,9 @@ function upload.send(dataUri, filename, metadata)
     end
 
     -- A permitted paste host is not automatically trusted as an upload destination.
-    if not approved(url) then
+    local trusted = (config.imageHost and validate.imageUrl(url, config.imageHost))
+        or (config.legacyImageHost and validate.imageUrl(url, config.legacyImageHost))
+    if not trusted or not validate.imageUrl(url) then
         lib.print.warn('Arkser returned an unapproved image URL. Check upload.imageHost and imageHosts in config/server.lua.')
         return nil, 'upload_host'
     end

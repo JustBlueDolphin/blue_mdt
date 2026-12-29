@@ -170,7 +170,7 @@ local function session(a)
     end
 
     local mine = {}
-    local player = exports.qbx_core:GetPlayer(a.gameSource or a.source)
+    local player = exports.qbx_core:GetPlayer(a.source)
     local job = player and player.PlayerData.job
     local onDuty = a.onduty == true and job ~= nil and job.onduty == true and job.name == a.job
         and job.grade ~= nil and job.grade.level == a.grade
@@ -205,7 +205,7 @@ local function session(a)
             citizenid = a.citizenid, name = a.name, callsign = profile.callsign, photo = profile.photo,
             status = mdt.units.statusOf(a), superadmin = a.superadmin, primary = a.primary, departments = mine,
             personActions = personActions,
-            rank = mdt.units.rankName(a, a.primary), onduty = #a.departments > 0, jobOnDuty = a.onduty == true, webDesk = a.webDesk,
+            rank = mdt.units.rankName(a, a.primary), onduty = #a.departments > 0, jobOnDuty = a.onduty == true,
             job = a.job, grade = a.grade,
         },
         perms = granted,
@@ -213,14 +213,7 @@ local function session(a)
         recordTypes = records.typeList(),
         routes = { mdt = mdtNames, public = publicNames },
         modules = mdt.modules or {},
-        upload = mdt.upload.capabilities(a),
-        browser = require('server.core.browser').status(a),
-        config = a.web and {
-            primaryColor = GetConvar('ox:primaryColor', 'blue'),
-            primaryShade = tonumber(GetConvar('ox:primaryShade', '8')) or 8,
-            statuses = mdt.shared.statuses, clock = mdt.shared.clock, dateOrder = mdt.shared.dateOrder,
-            callsignLength = mdt.shared.callsign.maxLength,
-        } or nil,
+        upload = { capture = mdt.upload.available() },
         layout = validate.json(layout, nil),
         unread = unread,
         policyGeneration = require('server.core.policy').generation,

@@ -1,5 +1,4 @@
 <script>
-    import { storage } from '$lib/storage.js'
     import { untrack } from 'svelte'
     import { Button } from '$kit'
     import { call } from '$lib/api.js'
@@ -23,7 +22,7 @@
         }
     }
     function restore() {
-        try { return JSON.parse(storage.getItem(key)) } catch { return null }
+        try { return JSON.parse(localStorage.getItem(key)) } catch { return null }
     }
     const existing = restore()
     let form = $state(untrack(() => existing ?? fresh()))
@@ -35,10 +34,10 @@
     $effect(() => {
         const draft = JSON.stringify(form)
         if (committed || (!restored && draft === initial)) return
-        try { storage.setItem(key, draft) } catch { /* storage may be disabled in the game */ }
+        try { localStorage.setItem(key, draft) } catch { /* storage may be disabled in the game */ }
     })
     function reset() {
-        try { storage.removeItem(key) } catch {}
+        try { localStorage.removeItem(key) } catch {}
         form = fresh()
         restored = false
         lost = false
@@ -54,7 +53,7 @@
         try {
             await call('medical.treat', { ...$state.snapshot(form), id: file.id, minutes: form.minutes ?? 0, bill: form.bill ?? 0 })
             committed = true
-            try { storage.removeItem(key) } catch {}
+            try { localStorage.removeItem(key) } catch {}
             toast('Treatment recorded.', 'success')
             saved()
         } catch (err) {

@@ -6,7 +6,7 @@ use_experimental_fxv2_oal 'yes'
 
 name 'blue_mdt'
 description 'Public service MDT for department management, training, records, courts and live documents'
-version '0.4.0-rc.1'
+version '0.4.0'
 
 -- Optional Blue-Box grouping. Stock Qbox uses ox_lib's normal key mapping.
 client_script 'client/keybinds.lua'
@@ -16,7 +16,6 @@ client_script 'client/init.lua'
 
 server_scripts {
     '@oxmysql/lib/MySQL.lua',
-    'server/browser.js',
     'server/init.lua',
     -- Holds the live documents (Yjs). Built from web/collab by `npm run build`.
     'server/dist/collab.js',

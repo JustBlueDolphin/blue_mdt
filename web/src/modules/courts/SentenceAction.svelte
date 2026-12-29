@@ -1,6 +1,5 @@
 <script>
     import { Button } from '$kit'
-    import { website } from '$lib/browser.js'
     import { call } from '$lib/api.js'
     import { open } from '$lib/router.svelte.js'
     import { can, session } from '$lib/session.svelte.js'
@@ -12,7 +11,7 @@
 
     let { person, doc = null, docId = null, onlinked } = $props()
     let busy = $state(false), options = $state(null), form = $state(null), source = $state(null)
-    const eligible = $derived(!website && person.role === 'defendant' && can('people.view'))
+    const eligible = $derived(person.role === 'defendant' && can('people.view'))
     const canRecord = $derived(eligible && can('sentences.create') && canProcess(session.me, 'sentences.create'))
     const canView = $derived(eligible && can('sentences.view'))
     // Hearings supply only the document ID. Resolve its links on demand.

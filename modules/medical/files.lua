@@ -12,7 +12,7 @@ mdt.callback('medical.search', { perm = 'medical.view', read = true }, function(
     if not query then return nil, 'bad_request' end
     local rows
     if query == '' then
-        rows = a.web and {} or scene.nearby(a.source)
+        rows = scene.nearby(a.source)
     else
         local like = v.like(query)
         rows = MySQL.query.await([[SELECT citizenid AS id,

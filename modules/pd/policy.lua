@@ -22,7 +22,7 @@ function policy.scope(a, requested, namespace, permission)
         or not holds(a, namespace .. '.view') or not holds(a, 'roster.view') or not holds(a, 'officers.view') then return nil, 'no_permission' end
     if not mdt.current(a) then return nil, 'session_changed' end
     local dept = mdt.directory.get(a.primary)
-    local player = exports.qbx_core:GetPlayer(a.gameSource or a.source)
+    local player = exports.qbx_core:GetPlayer(a.source)
     local job = player and player.PlayerData.job
     if not dept or namespaces[dept.type] ~= namespace or not job or job.onduty ~= true or job.name ~= a.job
         or not job.grade or job.grade.level ~= a.grade or not dept.jobs[a.job] or a.grade < dept.jobs[a.job]

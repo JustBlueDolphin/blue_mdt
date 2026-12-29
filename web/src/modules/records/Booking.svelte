@@ -1,7 +1,6 @@
 <script>
     // What follows from a suspect's charges: one sentence and one warrant for each report.
     import { Button } from '$kit'
-    import { website } from '$lib/browser.js'
     import { call, errorText, statusText, WARRANT_STATUS } from '../people/api.js'
     import ChargeForm from '../people/ChargeForm.svelte'
     import { canProcess, warrantRights } from '../people/negotiations.js'
@@ -18,7 +17,7 @@
         reduce: can('sentences.reduce') && canProcess(session.me, 'sentences.reduce'),
         jail: can('sentences.jail'),
     })
-    const canSentence = $derived(!website && !existing.sentence && charges.length > 0 &&
+    const canSentence = $derived(!existing.sentence && charges.length > 0 &&
         can('sentences.create') && canProcess(session.me, 'sentences.create'))
     const canWarrant = $derived(!existing.warrant && charges.length > 0 && (rights.warrant || rights.askWarrant))
 
@@ -42,7 +41,7 @@
             <button class="text-left text-sm hover:underline" onclick={() => open('people-sentence', { id: s.id })}>
                 {money(s.fine)} ({s.fine_status === 'none' ? 'No fine' : statusText(s.fine_status)}), {s.jail_months} months ({statusText(s.jail_status)})
             </button>
-            {#if !website && s.canJail && s.jail_status === 'manual_required'}<Button size="sm" disabled={busy} onclick={jail}>Apply jail</Button>{/if}
+            {#if s.canJail && s.jail_status === 'manual_required'}<Button size="sm" disabled={busy} onclick={jail}>Apply jail</Button>{/if}
         {:else if canSentence}
             <Button size="sm" onclick={() => (form = 'sentence')}>Record sentence</Button>
         {/if}

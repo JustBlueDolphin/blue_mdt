@@ -59,7 +59,7 @@ return function(shared)
                 clearTransfer(m)
                 if room.members[a.source] == m and m.edit then
                     m.edit = false
-                    if same(a.source, m) then api.document('blue_mdt:client:docAccess', a.source, room.key, false, { token = m.token }) end
+                    if same(a.source, m) then TriggerClientEvent('blue_mdt:client:docAccess', a.source, room.key, false, { token = m.token }) end
                     pushPresence(room)
                 end
                 return nil, 'read_only'
@@ -89,7 +89,7 @@ return function(shared)
                 if not strike or now - strike.at > STRIKE_WINDOW then strike = { count = 0 } end
                 strike.count, strike.at = strike.count + 1, now
                 strikes[a.source] = strike
-                api.document('blue_mdt:client:docReject', a.source, room.key, 'bad_update', { token = m.token })
+                TriggerClientEvent('blue_mdt:client:docReject', a.source, room.key, 'bad_update', { token = m.token })
                 if strike.count >= 3 then
                     strikes[a.source] = nil
                     joinBlocks[a.source] = joinBlocks[a.source] or {}
@@ -107,7 +107,8 @@ return function(shared)
         end)
     end)
 
-    function docs.awareness(src, key, update)
+    RegisterNetEvent('blue_mdt:docs:awareness', function(key, update)
+        local src = source
         if type(key) ~= 'string' or type(update) ~= 'string' or #update > 8192 then return end
 
         serial(key, function()
@@ -122,19 +123,15 @@ return function(shared)
         local stamped = collab:collabAwareness(key, src, update, { name = member.name, color = member.colour, cid = member.cid, edit = member.edit })
         if stamped then relay(room, src, 'blue_mdt:client:docAwareness', stamped) end
         end)
-    end
-
-    RegisterNetEvent('blue_mdt:docs:awareness', function(key, update)
-        docs.awareness(source, key, update)
     end)
 
     RegisterNetEvent('blue_mdt:docs:leaveAll', function()
         docs.leaveAll(source)
     end)
 
-    function docs.disconnect(src)
+    AddEventHandler('playerDropped', function()
+        local src = source
         buckets[src], strikes[src], joinBlocks[src], snapshotBudget[src] = nil, nil, nil, nil
         docs.leaveAll(src)
-    end
-    AddEventHandler('playerDropped', function() docs.disconnect(source) end)
+    end)
 end

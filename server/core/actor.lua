@@ -41,14 +41,6 @@ function actor.jobRole(dept, role, citizenid, job, grade)
     return grades ~= nil and grades[grade] == true, false
 end
 
--- Browsers need their own source for live document rooms, permissions, rate limits and tabs.
--- Never reuse a player's network ID or inherit a server ACE from a browser connection.
-local browsers = {}
-
-function actor.isBrowser(src)
-    return type(src) == 'number' and src >= 1000000
-end
-
 ---@type table<integer, MdtActor>
 local cache = {}
 local listeners = {}
@@ -84,6 +76,7 @@ local function jobLevel(job)
 end
 
 ---@param src integer
+---@param data table current Qbox PlayerData
 ---@return MdtActor?
 local function build(src, data)
     if not data.citizenid then return nil end
@@ -92,7 +85,6 @@ local function build(src, data)
     local grade = level or 0
     local onduty = job.onduty == true
     local charinfo = data.charinfo or {}
-    local browser = browsers[src]
 
     ---@type MdtActor
     local self = {
@@ -106,10 +98,7 @@ local function build(src, data)
         gradeKnown = level ~= nil,
         gradeLabel = type(job.grade) == 'table' and job.grade.name or '',
         onduty = onduty,
-        superadmin = not browser and isSuperAdmin(src, data.citizenid),
-        web = browser ~= nil,
-        gameSource = browser and browser.gameSource,
-        webDesk = browser and browser.desk == true,
+        superadmin = isSuperAdmin(src, data.citizenid),
         memberships = {},
         departments = {},
         member = false,
@@ -123,7 +112,7 @@ local function build(src, data)
             local dept = departments.get(deptId)
             if not dept then return nil end
 
-            m = { department = deptId, active = onduty or not dept.requireDuty or (viaJob and self.webDesk) == true,
+            m = { department = deptId, active = onduty or not dept.requireDuty,
                 rank = -1, roles = {}, admin = false, viaJob = viaJob }
             self.memberships[deptId] = m
         end
@@ -179,24 +168,6 @@ local function build(src, data)
     return self
 end
 
--- Only the server's authenticated browser bridge supplies these snapshots. Refreshes
--- replace the actor if a job, grade, duty status or connection has changed.
-function actor.bindBrowser(src, data, gameSource, desk)
-    assert(actor.isBrowser(src) and data.citizenid and data.job)
-    local old = browsers[src]
-    assert(not old or old.data.citizenid == data.citizenid)
-    browsers[src] = { data = data, gameSource = gameSource, desk = desk }
-    if old and (old.gameSource ~= gameSource or old.desk ~= desk or old.data.job.name ~= data.job.name
-        or old.data.job.grade.level ~= data.job.grade.level or old.data.job.onduty ~= data.job.onduty) then
-        actor.invalidate(src)
-    end
-end
-
-function actor.unbindBrowser(src)
-    if not actor.isBrowser(src) then return end
-    browsers[src], cache[src], generations[src] = nil, nil, nil
-end
-
 -- A Qbox notification can arrive after the live job has changed. Recheck
 -- named assignments immediately, including entry into a newly eligible job.
 -- Legacy departments continue to refresh on their normal Qbox events.
@@ -221,22 +192,6 @@ end
 ---@param src integer
 ---@return MdtActor?
 function actor.get(src)
-    if actor.isBrowser(src) then
-        local link = browsers[src]
-        if not link then return nil end
-        local data = link.data
-        if link.gameSource then
-            local player = exports.qbx_core:GetPlayer(link.gameSource)
-            local current = player and player.PlayerData
-            local job = current and current.job
-            if blocked[link.gameSource] or not job or current.citizenid ~= data.citizenid or current.license ~= data.license
-                or job.name ~= data.job.name or not job.grade or job.grade.level ~= data.job.grade.level
-                or (job.onduty == true) ~= data.job.onduty then return nil end
-        end
-        if not generations[src] then advance(src) end
-        if not cache[src] then cache[src] = build(src, data) end
-        return cache[src]
-    end
     local player = exports.qbx_core:GetPlayer(src)
     if blocked[src] then
         local b = blocked[src]

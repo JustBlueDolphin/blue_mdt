@@ -11,7 +11,6 @@ export const session = $state({
     recordTypes: [],
     modules: [],
     upload: { capture: false },
-    browser: null,
     unread: 0,
     layout: null,
     since: 0,
@@ -30,7 +29,6 @@ export function setSession(mode, data) {
         recordTypes: data.recordTypes ?? [],
         modules: data.modules ?? [],
         upload: data.upload ?? { capture: false },
-        browser: data.browser ?? null,
         unread: data.unread ?? 0,
         layout: data.layout ?? null,
     })

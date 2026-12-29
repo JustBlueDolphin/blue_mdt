@@ -186,7 +186,7 @@ local function relay(room, except, event, value)
     for _, entry in ipairs(snapshot) do
         local src, m = entry[1], entry[2]
         if room.members[src] == m and src ~= except and authorised(room, src) then
-            if m.delivering then api.document(event, src, room.key, value, { token = m.token, policy = policy.generation }, true)
+            if m.delivering then TriggerLatentClientEvent(event, src, 200000, room.key, value, { token = m.token, policy = policy.generation })
             end -- Before ready, the snapshot includes the update; after ready, relay immediately.
 
         end

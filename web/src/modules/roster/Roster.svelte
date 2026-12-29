@@ -4,7 +4,6 @@
     import { throttledReload } from '$lib/reload.js'
     import { getPage } from '$lib/registry.js'
     import { call, errorText, onPush } from '$lib/api.js'
-    import { website } from '$lib/browser.js'
     import { ago, status } from '$lib/format.js'
     import { consumeIntent, open, router } from '$lib/router.svelte.js'
     import { session } from '$lib/session.svelte.js'
@@ -27,7 +26,6 @@
     let result = $state.raw(null)
     let loading = $state(false)
     let failure = $state('')
-    let online = $state(true)
     let selected = $state.raw(null)
     let editing = $state.raw(null)
     let perPage = $state(25)
@@ -44,7 +42,7 @@
     const current = $derived(options.find(d => d.id === department))
     const mine = $derived(department === home ? 'All departments' : 'My department')
     const viewer = $derived({ id: session.me?.citizenid, generation: session.generation, policy: session.policyGeneration })
-    const connected = $derived(session.open && !!viewer.id && (!website || online))
+    const connected = $derived(session.open && !!viewer.id)
     const filters = $derived({ board, department, query, duty })
     const filtered = $derived(search.trim() || department || (!board && duty))
     const first = $derived(result ? (result.page - 1) * result.perPage + 1 : 0)
@@ -149,8 +147,6 @@
         }
     })
 </script>
-
-<svelte:window bind:online />
 
 {#snippet dutyLabel(row)}
     {@const value = radioStatus(row)}

@@ -18,7 +18,7 @@ function M.role(a, service, perm)
     if not membership or not membership.active or not membership.viaJob or not a.onduty then return false end
     local department = mdt.directory.get(a.primary)
     if not department or not services[service][department.type] then return false end
-    local player = exports.qbx_core:GetPlayer(a.gameSource or a.source)
+    local player = exports.qbx_core:GetPlayer(a.source)
     local data = player and player.PlayerData
     local job = data and data.job
     if not job or data.citizenid ~= a.citizenid or job.name ~= a.job or job.onduty ~= true

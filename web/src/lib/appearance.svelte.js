@@ -1,4 +1,3 @@
-import { storage } from './storage.js'
 
 export const surfaces = [['charcoal', 'Charcoal'], ['navy', 'Navy'], ['light', 'Light']]
 export const inks = [['#ffbf47', 'Amber'], ['#2169ec', 'Blue'], ['#07594f', 'Teal'], ['#b9abff', 'Lilac'], ['#c65741', 'Brick'], ['#3db897', 'Jade']]
@@ -6,7 +5,7 @@ export const defaults = { tone: 'charcoal', colour: '#ffbf47' }
 const key = 'blue_mdt.appearance'
 function read() {
     try {
-        const prefs = JSON.parse(storage.getItem(key))
+        const prefs = JSON.parse(localStorage.getItem(key))
         if (surfaces.some(([id]) => id === prefs?.tone) && /^#[0-9a-f]{6}$/i.test(prefs?.colour))
             return { tone: prefs.tone, colour: prefs.colour }
     } catch { /* Storage is optional. */ }
@@ -16,7 +15,7 @@ function read() {
 export const appearance = $state(read())
 export function saveAppearance() {
     try {
-        storage.setItem(key, JSON.stringify({ tone: appearance.tone, colour: appearance.colour }))
+        localStorage.setItem(key, JSON.stringify({ tone: appearance.tone, colour: appearance.colour }))
     } catch { /* Keep the selected colours in memory if storage is unavailable. */ }
 }
 

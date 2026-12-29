@@ -1,13 +1,8 @@
 // Talking to the server. `call` reaches any callback registered with mdt.callback(name, ...) in Lua.
 import { fetchNui, onMessage } from '$kit'
-import { website, browserCall, browserNui } from './browser.js'
 import { beforeWrite } from './drafts.js'
 
 const MESSAGES = {
-    web_session: 'This browser session ended. Get a fresh pairing code in game.',
-    web_unavailable: 'Browser access is unavailable. Check that the MDT web service is running.',
-    web_code: 'That code is incorrect, expired or already used. Get a new code from Browser access in the MDT.',
-    game_only: 'Use the in-game MDT for this action.',
     no_access: 'You have no MDT access.',
     off_duty: 'Go on duty first.',
     no_permission: "You don't have permission to do that.",
@@ -31,9 +26,9 @@ const MESSAGES = {
     upload_limited: 'Photo storage is busy. Wait a moment and try again.',
     upload_host: 'The photo was uploaded, but its image host is not approved. Contact an administrator.',
     upload_failed: 'The upload failed. Paste an image link instead.',
-    bad_image: 'Use a valid JPEG, PNG or WebP image.',
+    bad_image: 'The capture was not a valid JPEG, PNG or WebP image. Try taking another photo.',
     capture_failed: 'The screenshot failed.',
-    cooldown: 'Wait a few seconds before uploading another photo.',
+    cooldown: 'Wait a few seconds before taking another photo.',
     starting: 'The MDT is still starting.',
     server_error: 'Something went wrong on the server.',
     notice_required: 'Read and acknowledge the required notice to continue.',
@@ -68,7 +63,7 @@ export const errorText = (err) => (err instanceof MdtError ? err.message : (MESS
  */
 export async function call(name, data = {}) {
     const confirmed = beforeWrite(name, data)
-    const res = await (website ? browserCall(name, data) : fetchNui('call', { name, data }))
+    const res = await fetchNui('call', { name, data })
     if (!res) throw new MdtError('no_response')
     if (!res.ok) {
         if (!name.startsWith('bulletins.notices.') && (res.error === 'notice_required' || res.error === 'notice_unavailable')) {
@@ -81,7 +76,7 @@ export async function call(name, data = {}) {
 }
 
 /** Plain NUI callbacks handled by client Lua (not the server). */
-export const nui = (name, data) => website ? browserNui(name, data) : fetchNui(name, data)
+export const nui = (name, data) => fetchNui(name, data)
 
 // Live pushes from mdt.push / mdt.broadcast. Use inside $effect so the listener goes away with the component:
 //   $effect(() => onPush('units.changed', reload))

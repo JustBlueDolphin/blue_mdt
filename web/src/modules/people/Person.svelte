@@ -1,6 +1,5 @@
 <script>
     import { Button } from '$kit'
-    import { website } from '$lib/browser.js'
     import { call, errorText, onPush, statusText } from './api.js'
     import { setTitle, open } from '$lib/router.svelte.js'
     import { toastError } from '$lib/ui.svelte.js'
@@ -163,7 +162,7 @@
                 {#if can('reports.create') && can('reports.edit')}<Button variant="subtle" onclick={() => (form = 'report')}><Icon name="file" size={16} />New report</Button>{/if}
                 {#if can('bolo.create')}<Button variant="subtle" onclick={() => (form = 'bolo')}>New BOLO</Button>{/if}
                 {#if profile.can.warrant || profile.can.askWarrant}<Button variant="subtle" onclick={() => (form = 'warrant')}>New warrant</Button>{/if}
-                {#if !website && profile.can.sentence}<Button onclick={() => (form = 'sentence')}><Icon name="gavel" size={16} />Record sentence</Button>{/if}
+                {#if profile.can.sentence}<Button onclick={() => (form = 'sentence')}><Icon name="gavel" size={16} />Record sentence</Button>{/if}
             </div>
         </header>
 

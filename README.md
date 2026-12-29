@@ -4,9 +4,7 @@
 
 A FiveM tablet for police, medical services, courts, defence and public administration. It combines a Department of Public Safety roster with private employee files, reports, warrants, court work and department-specific access controls.
 
-[Download blue_mdt.zip for v0.4.0-rc.1](https://github.com/JustBlueDolphin/blue_mdt/releases/download/v0.4.0-rc.1/blue_mdt.zip) · [Latest stable release](https://github.com/JustBlueDolphin/blue_mdt/releases/latest)
-
-[Server installation](docs/QUICKSTART.md) · [How to use the MDT](docs/USAGE.md) · [Feature coverage](docs/FEATURES.md) · [Departments](docs/DEPARTMENTS.md)
+[Download blue_mdt.zip](https://github.com/JustBlueDolphin/blue_mdt/releases/latest/download/blue_mdt.zip) · [Server installation](docs/QUICKSTART.md) · [How to use the MDT](docs/USAGE.md) · [Feature coverage](docs/FEATURES.md) · [Departments](docs/DEPARTMENTS.md)
 
 ## Install
 
@@ -20,11 +18,7 @@ A FiveM tablet for police, medical services, courts, defence and public administ
 
 [Back up the database and resource together](docs/QUICKSTART.md#updating-an-existing-server) before starting this version. The first start converts existing grade-based access into named roles. Review assignments and choose an automatic base for new employees if needed. Converted departments start without one.
 
-## Optional self-hosted website
-
-The website is **off by default**. F11 works on its own. For remote staff, follow the [private setup guide](docs/BROWSER.md#private-staff-setup). Open [docs/WEB_SETUP.html](docs/WEB_SETUP.html) from the extracted ZIP to prepare settings offline. Tailscale Serve gives approved staff an HTTPS address without a public MDT port or a domain purchase.
-
-Staff connect to Tailscale, go on duty and pair from **F11 → MDT tools → Browser access**. Their usual MDT permissions still apply. [Pairing and photo uploads](docs/BROWSER.md#pair-a-browser) work with the same records as the tablet.
+**Upgrading from a version with browser access?** This release runs entirely inside FiveM. Follow the [upgrade steps](docs/QUICKSTART.md#updating-an-existing-server) to remove the old service files, settings and any dedicated proxy route. Keep `web/build` for the in-game tablet.
 
 ## Working a shift
 
@@ -34,7 +28,7 @@ Open the top-left menu for pages or press **Ctrl+K** to search. Drag tabs to reo
 | --- | --- |
 | Save a police report | [Reports](modules/records/README.md#report-workflow). **Save draft** shares work with authorised readers. **Publish** marks it finished without changing who can read it. |
 | Find a colleague, edit their profile or manage a local role | **Roster**. Filter by department or choose **My department**. |
-| Add photos to profiles, evidence, cases and court filings | With [Arkser storage](docs/QUICKSTART.md#optional-arkser-photo-storage), use **Take photo** in game or drop, paste or choose a file in the browser. **Paste link** accepts approved HTTPS images. |
+| Add photos to profiles, evidence, cases and court filings | With [Arkser storage](docs/QUICKSTART.md#optional-arkser-photo-storage), use **Take photo** in game. **Paste link** accepts approved HTTPS images. |
 | Check ranks, callsign prefixes or certification requirements | [Department guide](docs/DEPARTMENTS.md). The guide has 32 optional service profiles. |
 | Hire, promote, demote, dismiss or change a police grade's title and pay | [PD Command](modules/pd/README.md). Qbox remains responsible for employee jobs and paychecks. |
 | Record training, add a specialist unit or appoint a lead | **PD Command** or **Department training**. Use **Guide** for a draft or **Certifications** to start from scratch. |

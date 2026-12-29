@@ -9,10 +9,8 @@
     import { newAction, startNew } from '../actions.js'
     import { status } from '../format.js'
     import AccessEditor from './AccessEditor.svelte'
-    import { website } from '../browser.js'
     import { appearance, paint } from '../appearance.svelte.js'
     import Appearance from './Appearance.svelte'
-    import WebAccess from './WebAccess.svelte'
     import Shortcuts from './Shortcuts.svelte'
     import DraftNotice from './DraftNotice.svelte'
     import LazyPage from './LazyPage.svelte'
@@ -85,7 +83,6 @@
     let menuRoot, menuButton
     let dropdown = $state()
     let help = $state(false)
-    let pairing = $state(false)
     let tool = $state(null)
 
     let strip = $state()
@@ -255,7 +252,7 @@
             if (ui.palette) dismissSearch()
             else if (toolsOpen) { toolsOpen = false; toolButton?.focus() }
             else if (menu) dismissMenu()
-            else if (!website) onexit()
+            else onexit()
             return
         }
         if (moveInMenu(event) || moveInTools(event)) return
@@ -287,7 +284,7 @@
 {/snippet}
 
 <div class="fixed inset-0 grid grid-cols-1 grid-rows-1 place-items-center">
-    <div class="tablet watch" class:narrow class:website class:docked={staff && router.dock && windowWidth >= 880}>
+    <div class="tablet watch" class:narrow class:docked={staff && router.dock && windowWidth >= 880}>
 
         <div class="desk-frame">
             <header class="bar">
@@ -367,12 +364,11 @@
                         {#if staff}
                             {#if windowWidth <= 570 && getPage('officer')}<button onclick={() => chooseTool(() => open('officer'))}><Icon name="user"/>My profile</button>{/if}
                             <button title={'Click for ' + nextSize.toLowerCase()} onclick={()=>chooseTool(()=>reading(nextSize))}><Icon name="text"/>Text size <span>{router.reading}</span></button>
-                            {#if !website && windowWidth >= 880}<button onclick={()=>chooseTool(dock)}><Icon name="dock"/>{narrow?'Full view':'Dock right'}</button>{/if}
-                            {#if session.browser && !website}<button onclick={()=>chooseTool(()=>pairing=true)}><Icon name="link"/>Browser access</button>{/if}
+                            {#if windowWidth >= 880}<button onclick={()=>chooseTool(dock)}><Icon name="dock"/>{narrow?'Full view':'Dock right'}</button>{/if}
                         {/if}
                         <button onclick={() => chooseTool(() => customising = true)}><Icon name="palette" />Appearance</button>
                         <button onclick={()=>chooseTool(()=>help=true)}><Icon name="help"/>Shortcuts</button>
-                        <button onclick={()=>chooseTool(onexit)}><Icon name="power"/>{website?'Sign out':'Close MDT'}</button>
+                        <button onclick={()=>chooseTool(onexit)}><Icon name="power"/>Close MDT</button>
                     </aside>
                 {/if}
             </header>
@@ -430,7 +426,6 @@
         <!-- Inside the tablet, so a docked MDT never covers the road with a dialog. -->
         {#if customising}<Appearance onclose={() => (customising = false)} />{/if}
         {#if help}<Shortcuts page={activePage} onclose={() => (help = false)} />{/if}
-        {#if pairing && session.browser && !website}<WebAccess onclose={() => (pairing = false)} />{/if}
         {#if record && tool === 'access'}<AccessEditor type={record.type} id={record.id} onclose={() => (tool = null)} />{/if}
         {#if record && tool === 'history'}<Revisions type={record.type} id={record.id} onclose={() => (tool = null)} />{/if}
         <ConfirmDialog />
@@ -454,13 +449,7 @@
         animation: rise 0.18s var(--ease);
     }
 
-    .tablet.website {
-        width: 100%;
-        height: 100%;
-        border-radius: 0;
-    }
-
-    .tablet.narrow:not(.website) {
+    .tablet.narrow {
         justify-self: end;
         margin-right: 0.8%;
         width: max(36%, 520px);

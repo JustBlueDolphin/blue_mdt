@@ -1,6 +1,5 @@
 <script>
     import { Button } from '$kit'
-    import { website } from '$lib/browser.js'
     import { call, errorText, onPush } from '$lib/api.js'
     import { ago, dateTime, toLocalInput } from '$lib/format.js'
     import { close, open, setTitle } from '$lib/router.svelte.js'
@@ -210,7 +209,7 @@
     {:else if !report}
         <p class="text-sm text-dim">Loading…</p>
     {:else}
-        {@const canAddCar = !website && report.can.edit && can('vehicle.view')}
+        {@const canAddCar = report.can.edit && can('vehicle.view')}
         <header class="card head">
             <div class="min-w-0 flex-1" class:basis-80={report.direct}>
                 <h1 class="truncate" title={report.title}>{report.title}</h1>
@@ -297,7 +296,7 @@
                             {#if canAddCar}<Button size="sm" variant="subtle" disabled={checkingCar} onclick={addCar}>{report.vehiclePlate ? 'Replace with car in front' : 'Add car in front'}</Button>{/if}
                         {/snippet}
                         {#if report.callId}
-                            <button class="row disabled:cursor-default" disabled={website} onclick={() => open('dispatch-call', { id: report.callId })}>
+                            <button class="row" onclick={() => open('dispatch-call', { id: report.callId })}>
                                 <Icon name="radio" size={16} class="text-dim" />
                                 <span class="min-w-0 flex-1 truncate text-sm font-semibold">Call #{report.callId}</span>
                                 <span class="text-[13px] text-muted">{report.callCode}</span>
