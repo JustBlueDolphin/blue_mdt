@@ -216,8 +216,8 @@ function units.setStatus(a, value)
     if not units.onDuty(a, a.primary) then return value == 'offduty' end
     if GetResourceState('blue_dispatch') == 'started' then
         local dept = departments.get(a.primary)
-        local ems = dept and dept.type == 'ems' and a.job ~= 'hospital'
-        local mapped = value == 'offduty' and 'out' or (ems and value == 'busy' and 'transporting' or value)
+        -- A medic can be busy without transporting a patient.
+        local mapped = value == 'offduty' and 'out' or value
         local ok, accepted = pcall(function() return exports.blue_dispatch:SetStatus(a.source, mapped) end)
         if not actor.current(a) then return false end
         if ok and accepted == false and dept and (dept.type == 'ems' or dept.type == 'police') then return false end

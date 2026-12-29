@@ -49,9 +49,10 @@ return function(mdt, register)
     end
 
     register('ActiveBolos', function()
-        if not ready() then return {} end
+        if not ready() then return nil, 'integration_unavailable' end
         local ok, rows = pcall(MySQL.query.await, bolos)
-        return ok and rows or {}
+        if not ok or type(rows) ~= 'table' then return nil, 'integration_failed' end
+        return rows
     end)
 
     register('PlateFlags', function(value)

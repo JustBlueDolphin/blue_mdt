@@ -78,7 +78,7 @@ Successful MDT seizure closes up to 50 matching editable BOLOs. Every other impo
 
 ## Dispatch and the vehicle page (25 December 2026)
 
-- `exports.blue_mdt:ActiveBolos()` (`dispatch.lua`): open BOLOs as `id, text, created` and `plate, model` or `name`. Restricted, sealed and protected ones are left out.
+- `exports.blue_mdt:ActiveBolos()` returns open BOLOs as `id, text, created` and `plate, model` or `name`. Restricted, sealed and protected ones are left out. An empty table means the query succeeded with no visible alerts. Handle `nil, 'integration_unavailable'` while the module or VIN service is unavailable and `nil, 'integration_failed'` on query failure.
 - `exports.blue_mdt:PlateFlags(plate)`: `{ owner?, flags }` with red `warrant` and amber `licence` rows. One indexed read per plate.
 - Both answer the server only. The caller decides who sees the result.
 - `vehicle.get` also returns `ownedBy` (the department that a garage car is assigned to, so it never shows "Unregistered owner"), `smog` (band from blue_mechanic, only for registered cars) and `bolos` (open ones the viewer may read).
