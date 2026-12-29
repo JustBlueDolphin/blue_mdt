@@ -4,7 +4,9 @@
 
 A FiveM tablet for police, medical services, courts, defence and public administration. It combines a Department of Public Safety roster with private employee files, reports, warrants, court work and department-specific access controls.
 
-[Download blue_mdt.zip](https://github.com/JustBlueDolphin/blue_mdt/releases/latest/download/blue_mdt.zip) · [Server installation](docs/QUICKSTART.md) · [How to use the MDT](docs/USAGE.md) · [Feature coverage](docs/FEATURES.md) · [Departments](docs/DEPARTMENTS.md)
+[Download blue_mdt.zip for v0.4.0-rc.1](https://github.com/JustBlueDolphin/blue_mdt/releases/download/v0.4.0-rc.1/blue_mdt.zip) · [Latest stable release](https://github.com/JustBlueDolphin/blue_mdt/releases/latest)
+
+[Server installation](docs/QUICKSTART.md) · [How to use the MDT](docs/USAGE.md) · [Feature coverage](docs/FEATURES.md) · [Departments](docs/DEPARTMENTS.md)
 
 ## Install
 
