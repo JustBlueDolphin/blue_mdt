@@ -317,10 +317,10 @@
         font-size: 14px; color: var(--text); background: var(--well);
     }
     nav button[aria-pressed="true"] {
-        box-shadow: inset 3px 0 var(--accent);
+        box-shadow: inset 3px 0 var(--accent-mark);
         background: color-mix(in srgb, var(--accent) 12%, var(--well));
     }
-    nav button :global(svg) { flex: none; color: var(--accent); }
+    nav button :global(svg) { flex: none; color: var(--accent-light); }
     header, .note, .empty { padding: 14px 16px; }
     header { border-bottom: 1px solid var(--line); }
     h2 { font-size: 18px; font-weight: 600; }
@@ -340,7 +340,7 @@
     span.base, span.update { margin-left: 8px; }
     .line select { flex: 0 0 auto; width: 224px; }
     .grant-grid { display: grid; grid-template-columns: minmax(0, 1fr); }
-    input { flex: none; width: 18px; height: 18px; accent-color: var(--accent); }
+    input { flex: none; width: 18px; height: 18px; accent-color: var(--accent-light); }
     .delta { flex-wrap: wrap; }
     .empty { text-align: center; }
     footer { border-top: 1px solid var(--line); padding-top: 10px; }

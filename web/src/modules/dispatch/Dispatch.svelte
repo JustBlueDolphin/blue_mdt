@@ -1,5 +1,5 @@
 <script>
-    import { onMount } from 'svelte'
+    import { onMount, tick } from 'svelte'
     import { Button } from '$kit'
     import { call, nui, onPush, errorText } from '$lib/api.js'
     import { can } from '$lib/session.svelte.js'
@@ -8,6 +8,7 @@
     import Card from '$lib/components/Card.svelte'
     import Chips from '$lib/components/Chips.svelte'
     import DataTable from '$lib/components/DataTable.svelte'
+    import Modal from '$lib/components/Modal.svelte'
     import TextField from '$lib/components/TextField.svelte'
     import RecordTools from '$lib/components/RecordTools.svelte'
     import mapImage from './map.svg'
@@ -22,6 +23,9 @@
     let dismissId = $state(null), dismissReason = $state('')
     let alerts = $state([]), alertsError = $state(''), alertPage = $state(1), alertTotal = $state(0)
     let cachedPage = null, useCache = false
+    let mapWidth = $state(0), mapHeight = $state(0), callHeading = $state()
+    let nearbyIds = $state([])
+    const nearbyCalls = $derived(rows.filter(row => nearbyIds.includes(row.id)))
     const priorities = [{ value: 1, label: 'P1 - Urgent' }, { value: 2, label: 'P2 - Standard' }, { value: 3, label: 'P3 - Routine' }]
     const callStatus = {
         open: { label: 'Open', tone: 'amber' },
@@ -36,6 +40,7 @@
         ...(can('dispatch.manage') ? [{ value: 'settings', label: 'Settings' }] : []),
     ])
     function switchPart(value) {
+        nearbyIds = []
         settingsOpen = value === 'settings'
         if (settingsOpen || history === (value === 'history')) return
         history = value === 'history'
@@ -89,6 +94,28 @@
     let generation = 0
     const columns = [{ key: 'priority', label: 'Priority', width: '75px' }, { key: 'title', label: 'Call' }, { key: 'status', label: 'Status', width: '110px' }]
     const project = (x, y) => ({ x: (x - MAP_BOUNDS.minX) / (MAP_BOUNDS.maxX - MAP_BOUNDS.minX) * 100, y: (MAP_BOUNDS.maxY - y) / (MAP_BOUNDS.maxY - MAP_BOUNDS.minY) * 100 })
+    // Reserve room for the priority and count even when a marker starts with one call.
+    // Anchor each group at its most urgent call, so a resize never stacks the buttons.
+    const markers = $derived.by(() => {
+        if (!mapWidth || !mapHeight) return []
+        const groups = []
+        for (const row of [...rows].sort((a, b) => a.priority - b.priority)) {
+            const pos = project(row.x, row.y)
+            if (pos.x < 0 || pos.x > 100 || pos.y < 0 || pos.y > 100) continue
+            const x = Math.max(32, Math.min(mapWidth - 32, pos.x * mapWidth / 100))
+            const y = Math.max(18, Math.min(mapHeight - 18, pos.y * mapHeight / 100))
+            const group = groups.find(g => Math.abs(g.x - x) < 60 && Math.abs(g.y - y) < 34)
+            if (group) group.calls.push(row)
+            else groups.push({ x, y, calls: [row] })
+        }
+        return groups
+    })
+    async function openMapCall(id) {
+        nearbyIds = []
+        await select(id)
+        await tick()
+        if (selected?.id === id) callHeading?.focus()
+    }
     async function load(page) {
         const result = useCache && cachedPage && page.page === cachedPage.page ? structuredClone($state.snapshot(cachedPage)) : await call('dispatch.list', { ...page, history })
         useCache = false; cachedPage = result
@@ -138,7 +165,7 @@
                 if (data.record.type === 'call') changed({ id: data.record.id })
                 return
             }
-            generation++; selected = null; rows = []; cachedPage = null; useCache = false
+            generation++; selected = null; rows = []; nearbyIds = []; cachedPage = null; useCache = false
             map = { units: [], zones: [] }; table?.reload(); refreshMap(); refreshAlerts()
         })
         if (params.id) select(params.id)
@@ -220,7 +247,7 @@
                     <Card title={selected.code}>
                         {#snippet actions()}<Badge status={callStatus[selected.status]} />{/snippet}
                         <div>
-                            <h3 class="text-[15px] font-semibold break-words">{selected.title}</h3>
+                            <h3 bind:this={callHeading} tabindex="-1" class="text-[15px] font-semibold break-words">{selected.title}</h3>
                             <p class="sub"><span>P{selected.priority}</span><span>{Math.round(selected.x)}, {Math.round(selected.y)}</span></p>
                         </div>
                         <div class="flex flex-wrap gap-2">
@@ -262,15 +289,23 @@
                         <p role="alert" class="text-sm text-danger">{mapError}</p>
                         <Button size="sm" variant="subtle" onclick={refreshMap}>Retry map</Button>
                     {/if}
-                    <div class="map" style:background-image={`url(${mapImage})`} style:aspect-ratio={`${MAP_BOUNDS.maxX - MAP_BOUNDS.minX}/${MAP_BOUNDS.maxY - MAP_BOUNDS.minY}`}>
+                    <div class="map" bind:clientWidth={mapWidth} bind:clientHeight={mapHeight}
+                        style:background-image={`url(${mapImage})`} style:aspect-ratio={`${MAP_BOUNDS.maxX - MAP_BOUNDS.minX}/${MAP_BOUNDS.maxY - MAP_BOUNDS.minY}`}>
                         {#each map.units as officer (officer.citizenid)}
                             {#if officer.coords}{@const pos = project(officer.coords.x, officer.coords.y)}
                                 <span class="marker unit" style:left={`${pos.x}%`} style:top={`${pos.y}%`} title={`${officer.callsign || officer.name} - ${officer.status}`}></span>
                             {/if}
                         {/each}
-                        {#each rows as row (row.id)}
-                            {@const pos = project(row.x, row.y)}
-                            <button class="marker call" style:left={`${pos.x}%`} style:top={`${pos.y}%`} title={row.title} aria-label={`Open ${row.title}`} onclick={() => select(row.id)}>P{row.priority}</button>
+                        {#each markers as group (group.calls[0].id)}
+                            {@const first = group.calls[0]}
+                            {@const multiple = group.calls.length > 1}
+                            {@const label = multiple ? `Show ${group.calls.length} nearby calls, highest priority P${first.priority}` : `Open ${first.title}, P${first.priority}`}
+                            <button type="button" class="marker call" style:left={`${group.x}px`} style:top={`${group.y}px`}
+                                title={label} aria-label={label} aria-haspopup={multiple ? 'dialog' : undefined}
+                                onclick={() => multiple ? nearbyIds = group.calls.map(row => row.id) : openMapCall(first.id)}>
+                                P{first.priority}
+                                {#if multiple}<span>{group.calls.length}</span>{/if}
+                            </button>
                         {/each}
                     </div>
                     {#if map.units.length === 0}<p class="text-sm text-dim">No visible on-duty units.</p>{/if}
@@ -280,10 +315,41 @@
     {/if}
 </div>
 
+{#if nearbyIds.length}
+    <Modal title="Nearby calls" draftKey={false} onclose={() => nearbyIds = []}>
+        <div>
+            {#each nearbyCalls as row (row.id)}
+                <button type="button" class="row" onclick={() => openMapCall(row.id)}>
+                    <span class="font-semibold" class:text-danger={row.priority === 1}>P{row.priority}</span>
+                    <span class="min-w-0 flex-1 wrap-anywhere text-left">
+                        <span class="font-semibold">{row.title}</span>
+                        <span class="sub"><span>{row.code}</span><span>{Math.round(row.x)}, {Math.round(row.y)}</span></span>
+                    </span>
+                    <Badge status={callStatus[row.status]} />
+                </button>
+            {:else}
+                <p class="text-sm text-muted">These calls are no longer on this page.</p>
+            {/each}
+        </div>
+    </Modal>
+{/if}
+
 <style>
     .map { position: relative; width: 100%; background-size: 100% 100%; overflow: hidden; border-radius: var(--radius-sm) }
     .marker { position: absolute; transform: translate(-50%, -50%); font-size: 13px }
     .unit { width: 8px; height: 8px; border-radius: 999px; background: var(--tone-blue) }
-    .call { min-width: 28px; min-height: 28px; border-radius: var(--radius-sm); background: var(--accent); color: white; font-weight: 700 }
-    .call:focus-visible { z-index: 1 }
+    .call {
+        display: flex; align-items: center; justify-content: center; gap: 4px;
+        min-width: 28px; height: 28px; padding-inline: 5px;
+        border-radius: var(--radius-sm); background: var(--accent); color: var(--action-ink); font-weight: 700;
+        box-shadow: 0 0 0 1px #101820;
+    }
+    .call span {
+        min-width: 18px; padding-inline: 2px; border-radius: 9px;
+        color: var(--accent); background: var(--action-ink); font-size: 12px; line-height: 18px;
+    }
+    .call:hover, .call:focus-visible {
+        z-index: 1;
+        box-shadow: 0 0 0 2px #101820, 0 0 0 4px white;
+    }
 </style>

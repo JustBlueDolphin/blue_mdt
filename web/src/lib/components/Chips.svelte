@@ -5,8 +5,8 @@
 </script>
 
 <div class="chips">
-    {#if all}<button class="chip" class:on={value === null} onclick={() => onchange(null)}>{all}</button>{/if}
+    {#if all}<button type="button" class="chip" aria-pressed={value === null} class:on={value === null} onclick={() => onchange(null)}>{all}</button>{/if}
     {#each options as option (option.value)}
-        <button class="chip" class:on={value === option.value} onclick={() => onchange(value === option.value && all ? null : option.value)}>{option.label}</button>
+        <button type="button" class="chip" aria-pressed={value === option.value} class:on={value === option.value} onclick={() => onchange(value === option.value && all ? null : option.value)}>{option.label}</button>
     {/each}
 </div>

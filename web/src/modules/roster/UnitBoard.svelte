@@ -50,7 +50,7 @@
         min-height: 180px;
         grid-template-columns: repeat(var(--columns), minmax(0, 1fr));
         grid-template-rows: minmax(0, 1fr);
-        gap: 16px;
+        gap: var(--column-gap);
     }
     .lane {
         container: lane / inline-size;
@@ -67,28 +67,28 @@
     h2 {
         display: flex;
         align-items: center;
-        gap: 10px;
-        padding: 15px 17px;
-        font-size: 20px;
-        font-weight: 650;
-        letter-spacing: -.02em;
+        gap: 8px;
+        padding: 12px 16px;
+        font-size: 16px;
+        font-weight: 600;
+        letter-spacing: -.01em;
         line-height: 1.3;
     }
     h2::before {
         content: '';
-        width: 12px;
-        height: 12px;
+        width: 10px;
+        height: 10px;
         border-radius: 50%;
         background: var(--dot, var(--text-muted));
     }
-    h2 span { color: var(--text-dim); font-size: 16px; font-weight: 600; }
+    h2 span { color: var(--text-dim); font-size: 14px; font-variant-numeric: tabular-nums; }
     .units {
         display: flex;
         flex-direction: column;
-        gap: 9px;
+        gap: 8px;
         min-height: 0;
         overflow-y: auto;
-        padding: 2px 9px 10px;
+        padding: 4px 8px 8px;
         scrollbar-width: thin;
     }
     .unit {
@@ -96,8 +96,8 @@
         grid-template-columns: auto minmax(0, 1fr) auto;
         align-items: center;
         flex: none;
-        gap: 5px 13px;
-        padding: 13px 15px;
+        gap: 4px 12px;
+        padding: 12px;
         border: 1px solid var(--line);
         border-radius: var(--radius-sm);
         background: var(--card);
@@ -105,8 +105,8 @@
     }
     .unit:hover, .unit:focus-visible { border-color: var(--accent-light); background: var(--card-hover); }
     .unit:focus-visible { outline-offset: -2px; }
-    .identity { display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; font-size: 15px; }
-    strong { font-size: 19px; letter-spacing: .007em; line-height: 1.15; }
+    .identity { display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; font-size: 14px; }
+    strong { font-size: 16px; letter-spacing: -.01em; line-height: 1.25; }
     small, .empty, footer { color: var(--text-dim); }
     small { font-size: 13px; }
     .radio { max-width: 118px; }
@@ -121,18 +121,14 @@
     }
     footer button:hover { text-decoration: underline; }
     @container lane (max-width: 345px) {
-        .unit { grid-template-columns: auto minmax(0, 1fr); padding: 11px; column-gap: 10px; }
+        .unit { grid-template-columns: auto minmax(0, 1fr); padding: 8px; column-gap: 8px; }
         .radio { grid-column: 2; max-width: none; }
-        h2 { font-size: 17px; padding: 12px 10px; gap: 8px; }
+        h2 { padding: 12px; }
         h2::before { width: 9px; height: 9px; }
-        strong { font-size: 17px; }
     }
     @container lane (max-width: 225px) {
         .unit { grid-template-columns: minmax(0, 1fr); }
         .radio { grid-column: 1; }
-    }
-    @container roster (max-width: 900px) {
-        .board { gap: 10px; }
     }
     @container roster (max-width: 695px) {
         .board { display: flex; flex-direction: column; overflow-y: auto; }
@@ -141,7 +137,7 @@
         footer { font-size: 13px; }
     }
     @media (max-height: 795px) {
-        .unit { padding-block: 10px; }
-        h2 { padding-block: 12px; }
+        .unit { padding-block: 8px; }
+        h2 { padding-block: 8px; }
     }
 </style>

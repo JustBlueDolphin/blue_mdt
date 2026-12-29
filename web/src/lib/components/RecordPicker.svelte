@@ -106,7 +106,7 @@
             />
         {/if}
         {#if focused && results.length}
-            <div class="absolute top-full left-0 z-30 mt-1 flex max-h-72 w-full min-w-64 flex-col overflow-y-auto bg-window p-1" role="listbox">
+            <div class="absolute top-full left-0 z-30 mt-1 flex max-h-72 w-full min-w-0 flex-col overflow-y-auto bg-window p-1" role="listbox">
                 {#each results as item, i (keyOf(item))}
                     <button type="button" class="flex flex-col px-3 py-1.5 text-left" class:sel={i === index} onmousedown={event => event.preventDefault()} onclick={() => pick(item)}>
                         <span class="text-sm font-semibold">{item.title}</span>
@@ -122,11 +122,11 @@
     .pick {
         border-radius: var(--radius-sm);
         background: var(--well);
-        box-shadow: inset 0 0 0 1px var(--line);
+        box-shadow: var(--field-rest);
     }
 
     .pick:focus-within {
-        box-shadow: inset 0 0 0 1px var(--accent-light), 0 0 0 3px var(--accent-25);
+        box-shadow: var(--field-focus);
     }
 
     .pick.still {

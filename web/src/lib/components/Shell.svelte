@@ -413,7 +413,7 @@
                         <div data-mdt-page={tab.page} class="absolute inset-0 flex flex-col overflow-hidden" class:hidden={tab.key !== router.active}>
                             {#if page}
                                 <DraftNotice scope={tab.key} />
-                                <LazyPage load={page.load} params={tab.params} {tab} />
+                                <LazyPage load={page.load} params={tab.params} {tab} {narrow} />
                             {:else}
                                 <p class="p-6 text-sm text-dim">This page is not available.</p>
                             {/if}

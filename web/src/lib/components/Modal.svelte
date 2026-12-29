@@ -54,16 +54,16 @@
     <div bind:this={dialog} class="dialog card" style="width: min({width}px, calc(100% - 32px))" role="dialog" aria-modal="true" aria-label={title} tabindex="-1">
         <header>
             <h2>{title}</h2>
-            <button class="top-button" aria-label="Close" onclick={() => onclose?.()}><Icon name="x" /></button>
+            <button type="button" class="top-button" aria-label="Close" onclick={() => onclose?.()}><Icon name="x" /></button>
         </header>
         {#if draftKey !== false && title !== 'Search'}
             <DraftNotice scope={draftKey ?? [router.active, title]} />
         {/if}
-        <div class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-5 pt-1 pb-5">
+        <div class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain p-5">
             {@render children?.()}
         </div>
         {#if footer}
-            <footer class="flex justify-end gap-2 border-t border-line px-5 py-3">{@render footer()}</footer>
+            <footer class="flex shrink-0 flex-wrap items-center justify-end gap-2 px-5 py-3">{@render footer()}</footer>
         {/if}
     </div>
 </div>
@@ -71,7 +71,9 @@
 <style>
     .dialog {
         max-height: calc(100% - 48px);
-        border-radius: 12px;
+        border-radius: var(--radius);
+        border: 1px solid var(--field-line);
+        overflow: hidden;
         box-shadow: var(--frame);
     }
 
@@ -80,11 +82,20 @@
         flex: none;
         align-items: center;
         gap: 12px;
-        padding: 12px 12px 10px 20px;
+        padding: 10px 12px 10px 20px;
+        border-bottom: 1px solid var(--line);
+        background: var(--table-head);
+    }
+
+    .dialog > footer {
+        border-top: 1px solid var(--line);
+        background: var(--well);
     }
 
     .dialog h2 {
         flex: 1;
+        min-width: 0;
+        overflow-wrap: anywhere;
         font-size: 18px;
         font-weight: 700;
         color: var(--text);

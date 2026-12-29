@@ -1,7 +1,8 @@
 <script>
     // The edit history of a record or document: who changed what, when. `type` is a record type or a
     // document type ('report' or 'report.body').
-    import { call } from '../api.js'
+    import { toast } from '../ui.svelte.js'
+    import { call, errorText } from '../api.js'
     import { dateTime } from '../format.js'
     import DataTable from './DataTable.svelte'
     import DocView from './DocView.svelte'
@@ -21,7 +22,11 @@
     const load = ({ page, perPage }) => call('records.revisions', { type, id: String(id), page, perPage })
 
     async function show(row) {
-        open = await call('records.revision', { type, id: String(id), revision: row.revision }).catch(() => null)
+        try {
+            open = await call('records.revision', { type, id: String(id), revision: row.revision })
+        } catch (err) {
+            toast(errorText(err), 'error')
+        }
     }
 
     const value = (v) => (v === null || v === undefined ? '—' : typeof v === 'object' ? JSON.stringify(v) : String(v))
@@ -51,7 +56,7 @@
             <p class="text-sm text-dim">No details were kept for this revision.</p>
         {/if}
     {:else}
-        <div class="flex h-105 min-h-0 shrink flex-col">
+        <div class="history-list flex min-h-0 shrink flex-col">
             <DataTable {columns} {load} perPage={15} rowKey="revision" onrowclick={show} empty="No changes yet.">
                 {#snippet cell(row, column)}
                     {#if column.key === 'at'}{dateTime(row.at)}{:else}{row[column.key] ?? '—'}{/if}
@@ -60,3 +65,12 @@
         </div>
     {/if}
 </Modal>
+
+<style>
+    .history-list {
+        height: min(420px, 55vh);
+    }
+    .history-list:has(:global([role='status']), :global([role='alert'])) {
+        height: 128px;
+    }
+</style>

@@ -169,9 +169,10 @@
                         <p class="text-sm text-dim">No department memberships.</p>
                     {/each}
                 </Card>
+                {#if notes}<Backlinks type="officer" id={profile.citizenid} />{/if}
             </div>
             {#if notes}
-                <div>
+                <div class="wide">
                     <Card title="Notes" class="fill">
                         {#snippet actions()}
                             <button class="label px-1 hover:text-text" onclick={() => (history = true)}>Text history</button>
@@ -180,7 +181,6 @@
                             placeholder="Training, commendations and other notes. @ names a person, # links a record." />
                     </Card>
                 </div>
-                <div><Backlinks type="officer" id={profile.citizenid} /></div>
             {/if}
         </div>
         {/if}

@@ -18,7 +18,7 @@
     import Response from './Response.svelte'
     import { array, states, reasons } from './common.js'
 
-    let { tab } = $props()
+    let { tab, narrow = false } = $props()
     const home = $derived(session.mode === 'mdt' && session.me?.departments?.find(d => d.primary && d.active && d.onDutyJob))
     const department = $derived(home?.id)
     const manage = $derived(department && (can('applications.edit') || can('applications.responses')))
@@ -203,6 +203,27 @@
     })
 </script>
 
+{#snippet formActions(row)}
+    <div class="flex flex-wrap gap-1.5" class:justify-end={!narrow}>
+        {#if row.can.edit}
+            <Button size="sm" variant="subtle" onclick={() => edit(row.id)}>Edit</Button>
+            {#if row.state === 'open'}
+                <Button size="sm" variant="subtle" onclick={() => change(row, 'closed')}>Close form</Button>
+            {:else}
+                <Button size="sm" variant="accent" onclick={() => change(row, 'open')}>Open form</Button>
+                {#if row.can.control}<Button size="sm" variant="danger" onclick={() => change(row, 'delete')}>Delete</Button>{/if}
+            {/if}
+        {:else}<span class="text-[13px] text-muted">{row.can.review ? 'Review only' : 'Read only'}</span>{/if}
+    </div>
+{/snippet}
+
+{#snippet formResponses(row)}
+    {#if row.can.read}
+        <Button size="sm" onclick={event => showQueue(event, row)}>Responses ({row.total})</Button>
+        {#if row.pending}<p class="mt-1 text-[13px] text-muted">{row.pending} pending</p>{/if}
+    {:else}<span class="text-[13px] text-muted">Restricted</span>{/if}
+{/snippet}
+
 <div class="page">
     <div class="card head">
         {#if section === 'queue'}
@@ -232,12 +253,19 @@
         </div>
     {/if}
     {#key section + ':' + session.generation + ':' + (queue?.id ?? '')}
-        <DataTable bind:this={table} columns={columns[section]} {load} key={query + ':' + filter}
+        <DataTable bind:this={table} columns={narrow && section === 'manage' ? [name] : columns[section]} {load} key={query + ':' + filter}
             empty={query || filter ? 'No results match your filters.' : empty[section]} onrowclick={section === 'manage' ? null : inspect}>
             {#snippet cell(row, column)}
                 {#if column.key === 'title'}
                     <p class="font-semibold wrap-anywhere">{row.title}</p>
                     {#if row.description}<p class="mt-0.5 line-clamp-2 text-[13px] text-muted wrap-anywhere">{row.description}</p>{/if}
+                    {#if narrow && section === 'manage'}
+                        <div class="my-2 flex flex-wrap items-center gap-2">
+                            <Badge status={states[row.status ?? row.state]} />
+                            {@render formResponses(row)}
+                        </div>
+                        {@render formActions(row)}
+                    {/if}
                     {#if section === 'mine'}<p class="text-[13px] text-muted">Application #{row.id}</p>{/if}
                 {:else if column.key === 'department'}
                     <Dept of={row.department} />
@@ -251,22 +279,9 @@
                 {:else if column.key === 'status'}
                     <Badge status={states[row.status ?? row.state]} />
                 {:else if column.key === 'actions'}
-                    <div class="flex flex-wrap justify-end gap-1.5">
-                        {#if row.can.edit}
-                            <Button size="sm" onclick={() => edit(row.id)}>Edit</Button>
-                            {#if row.state === 'open'}
-                                <Button size="sm" onclick={() => change(row, 'closed')}>Close form</Button>
-                            {:else}
-                                <Button size="sm" variant="accent" onclick={() => change(row, 'open')}>Open form</Button>
-                                {#if row.can.control}<Button size="sm" variant="subtle" onclick={() => change(row, 'delete')}>Delete</Button>{/if}
-                            {/if}
-                        {:else}<span class="text-[13px] text-muted">{row.can.review ? 'Review only' : 'Read only'}</span>{/if}
-                    </div>
+                    {@render formActions(row)}
                 {:else if column.key === 'responses'}
-                    {#if row.can.read}
-                        <Button size="sm" onclick={event => showQueue(event, row)}>Responses ({row.total})</Button>
-                        {#if row.pending}<p class="mt-1 text-[13px] text-muted">{row.pending} pending</p>{/if}
-                    {:else}<span class="text-[13px] text-muted">Restricted</span>{/if}
+                    {@render formResponses(row)}
                 {:else}
                     <span class="whitespace-nowrap text-muted">{dateTime(row[column.key])}</span>
                 {/if}

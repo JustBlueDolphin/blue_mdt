@@ -10,12 +10,12 @@
 
 <section class="card {open ? className : ''}">
     <header>
-        <button class="title" onclick={() => (open = !open)} aria-expanded={open}>
+        <button type="button" class="title" title={title} onclick={() => (open = !open)} aria-expanded={open}>
             <h2>{title}</h2>
             {#if count !== null}<span class="count">{count}</span>{/if}
         </button>
         {#if open}{@render actions?.()}{/if}
-        <button class="fold" class:open tabindex="-1" aria-hidden="true" onclick={() => (open = !open)}><Icon name="right" size={14} /></button>
+        <button type="button" class="fold" class:open tabindex="-1" aria-hidden="true" onclick={() => (open = !open)}><Icon name="right" size={14} /></button>
     </header>
     {#if open}<div class="content">{@render children?.()}</div>{/if}
 </section>
@@ -26,7 +26,7 @@
         align-items: center;
         gap: 6px;
         min-height: 46px;
-        padding: 0 10px 0 16px;
+        padding: 4px 10px 4px 16px;
     }
 
     header:has(.fold.open) {
@@ -87,12 +87,17 @@
         color: var(--text);
     }
 
+    /* The first row and editor already supply their own inset. */
+    .content:has(> :global(.row):first-child, > :global(.paper):first-child) {
+        padding-top: 4px;
+    }
+
     .content {
         display: flex;
         min-height: 0;
         flex: 1;
         flex-direction: column;
-        gap: 9px;
-        padding: 0 16px 16px;
+        gap: 12px;
+        padding: 12px 16px 16px;
     }
 </style>

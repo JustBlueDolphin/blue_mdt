@@ -13,8 +13,10 @@
     import Rule from './Rule.svelte'
     import { array, choice, definitionErrors, optionsFrom, questionTypes, reasons } from './common.js'
 
-    let { setup, onclose, onsaved } = $props()
-    const original = untrack(() => setup.form)
+    let { setup: initialSetup, onclose, onsaved } = $props()
+    // Closing the dialog clears its parent state before the focused field's final blur.
+    const setup = untrack(() => initialSetup)
+    const original = setup.form
     const control = !original || original.can.control
     const sections = [
         { value: 'details', label: 'Details' }, { value: 'questions', label: 'Questions' },
@@ -144,7 +146,7 @@
             </Field>
             <div class="flex flex-wrap items-center justify-between gap-2 text-sm text-muted">
                 <span>{form.questions.length} of 20 questions</span>
-                <Button size="sm" onclick={() => section = 'questions'}>Edit questions</Button>
+                <Button size="sm" variant="subtle" onclick={() => section = 'questions'}>Edit questions</Button>
             </div>
         {:else if section === 'questions'}
             {#each form.questions as item, i (item.id)}

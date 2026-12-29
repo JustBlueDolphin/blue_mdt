@@ -6,7 +6,7 @@
     import { call, errorText } from './api.js'
     import { messages, negotiationRequest, preview } from './negotiations.js'
     import ChargeTerms from './ChargeTerms.svelte'
-    import { limit, money } from '$lib/format.js'
+    import { limit, money, quantity } from '$lib/format.js'
     import { session } from '$lib/session.svelte.js'
     import { toast } from '$lib/ui.svelte.js'
     import Chips from '$lib/components/Chips.svelte'
@@ -102,7 +102,7 @@
         try {
             const result = await call(!warrant ? 'people.sentence' : ask ? 'people.requestWarrant' : 'people.issueWarrant', data)
             if (generation !== session.generation) return
-            toast(!warrant ? `Sentence recorded: ${money(result.fine)}, ${result.jail_months} months` : ask ? told(result) : 'Warrant issued', 'success')
+            toast(!warrant ? `Sentence recorded: ${money(result.fine)}, ${quantity(result.jail_months, 'month')}` : ask ? told(result) : 'Warrant issued', 'success')
             await onsaved(result)
         } catch (err) {
             error = err.code === 'stale' ? 'The charges changed. Open this form again to review them.' : messages[err.code] ?? errorText(err)
@@ -119,8 +119,8 @@
         <div class="flex"><Chips options={[{ value: false, label: 'Arrest' }, { value: true, label: 'Search' }]} value={search} all={null} onchange={(v) => (search = v)} /></div>
     {/if}
     {#if search}<TextArea label="What may be searched" bind:value={scope} maxlength={300} rows={2} placeholder="House at 14 Alta Street, white Sultan BLUE 42" />{/if}
-    <div class="flex gap-3">
-        <TextField class="flex-1" label="Title" disabled={busy} bind:value={title} maxlength={160} placeholder={fallback || (search ? 'Named after the place' : 'Named after the charges')} />
+    <div class="flex flex-wrap gap-3">
+        <TextField class="min-w-[min(100%,200px)] flex-1" label="Title" disabled={busy} bind:value={title} maxlength={160} placeholder={fallback || (search ? 'Named after the place' : 'Named after the charges')} />
         {#if warrant}<TextField label="Valid for (hours, 1 to 720)" type="number" bind:value={hours} error={refused} />
         {:else if rights.reduce && rules?.canReduce}
             <div class="w-48" data-no-draft><TextField label="Reduction (percent, 0 to 50)" type="number" bind:value={reduction} error={refused} disabled={busy || !reduction && !!(quote?.negotiated || quote?.financial)} /></div>
@@ -144,23 +144,23 @@
             {/each}
         </div>
     {:else if !search}
-        <div class="grid h-[320px] flex-none grid-cols-2 gap-5">
-            <div class="flex min-h-0 flex-col gap-2">
+        <div class="charge-picker grid flex-none gap-5">
+            <div class="flex h-[320px] min-w-0 flex-col gap-2">
                 <SearchInput bind:value={query} placeholder="Code or offence" onsearch={() => table?.reload(1)} />
                 <DataTable bind:this={table} perPage={10} class="bg-transparent! p-0! shadow-none!" columns={[{ key: 'title' }]} load={(p) => call('people.charges', { ...p, query })} empty="No charges found.">
                     {#snippet cell(row)}
                         {@const on = picked.some((c) => c.id === row.id)}
                         <div class="flex items-center gap-3">
                             <div class="min-w-0 flex-1">
-                                <p class="truncate font-semibold" title={row.title}>{row.title}</p>
-                                <p class="sub"><span>{row.code}</span><span>{money(row.fine)}</span><span>{row.jail_months} months</span></p>
+                                <p class="wrap-anywhere font-semibold">{row.title}</p>
+                                <p class="sub"><span>{row.code}</span><span>{money(row.fine)}</span><span>{quantity(row.jail_months, 'month')}</span></p>
                             </div>
                             <Button size="sm" variant="subtle" disabled={busy || on || picked.length >= 30} onclick={() => (picked = [...picked, { ...row, count: 1, role: 'principal', edits: {} }])}>{on ? 'Added' : 'Add'}</Button>
                         </div>
                     {/snippet}
                 </DataTable>
             </div>
-            <div class="flex min-h-0 flex-col gap-2">
+            <div class="flex max-h-[320px] min-w-0 flex-col gap-2">
                 <h3 class="label flex h-9 items-center">{picked.length ? `Charges (${picked.length} of 30)` : 'Charges'}</h3>
                 <div class="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto px-2">
                     {#each picked as charge, i (charge.id)}
@@ -173,8 +173,8 @@
                         {#if warrant}
                             <div class="row flex-none">
                                 <div class="min-w-0 flex-1">
-                                    <p class="truncate text-sm font-semibold" title={charge.title}>{charge.title}</p>
-                                    <p class="sub"><span>{charge.code}</span><span>{money(charge.fine * charge.count)}</span><span>{charge.jail_months * charge.count} months</span></p>
+                                    <p class="wrap-anywhere text-sm font-semibold">{charge.title}</p>
+                                    <p class="sub"><span>{charge.code}</span><span>{money(charge.fine * charge.count)}</span><span>{quantity(charge.jail_months * charge.count, 'month')}</span></p>
                                 </div>
                                 {@render counts()}
                             </div>
@@ -188,7 +188,7 @@
     {/if}
 
     {#if warrant && !search && picked.length}
-        <dl class="values"><div><dt>Fine</dt><dd>{money(sum('fine'))}</dd></div><div><dt>Jail</dt><dd>{sum('jail_months')} months</dd></div></dl>
+        <dl class="values"><div><dt>Fine</dt><dd>{money(sum('fine'))}</dd></div><div><dt>Jail</dt><dd>{quantity(sum('jail_months'), 'month')}</dd></div></dl>
     {:else if quote && picked.length}
         {#if rules.canNegotiate || rules.canAdjust}
             <div class="flex flex-wrap items-start gap-3 border-t border-line pt-3" data-no-draft>
@@ -199,7 +199,7 @@
             </div>
         {/if}
         {#if quote.deal || reduction > 0}
-            <p class="text-[13px] text-muted">Before the {quote.deal ? 'plea deal' : 'reduction'} · {money(quote.before.fine)} and {quote.before.jail} months</p>
+            <p class="text-[13px] text-muted">Before the {quote.deal ? 'plea deal' : 'reduction'} · {money(quote.before.fine)} and {quantity(quote.before.jail, 'month')}</p>
         {/if}
     {/if}
     {#if !warrant && rules}<p class="text-[13px] text-dim">{fixed ? 'Processing adds this sentence to the citizen’s record. ' : ''}The bank charges the fine now or leaves it outstanding. {rights.jail ? 'Jail time starts when the citizen is within 15 metres.' : 'Jail time is applied from the sentence.'} Parole and points are recorded only.</p>{/if}
@@ -209,13 +209,13 @@
             {#if quote && picked.length && (!quote.error || quote.error === 'reason_required')}
                 <dl class="values grid-cols-5" aria-live="polite" aria-label="Sentence totals">
                     <div><dt>Fine</dt><dd>{money(quote.totals.fine)}</dd></div>
-                    <div><dt>Jail</dt><dd>{quote.totals.jail} months</dd></div>
-                    <div><dt>Parole (RP)</dt><dd>{quote.totals.parole} months</dd></div>
+                    <div><dt>Jail</dt><dd>{quantity(quote.totals.jail, 'month')}</dd></div>
+                    <div><dt>Parole (RP)</dt><dd>{quantity(quote.totals.parole, 'month')}</dd></div>
                     <div><dt>Points (RP)</dt><dd>{quote.totals.points}</dd></div>
                     <div><dt>Licence points</dt><dd>{quote.totals.licencePoints}</dd></div>
                 </dl>
             {/if}
-            <div class="flex items-center justify-end gap-2">
+            <div class="flex flex-wrap items-center justify-end gap-2">
                 {#if quote?.error}<p class="mr-auto text-sm text-danger" role="alert">{messages[quote.error] ?? refused ?? 'Check the charge details.'}</p>
                 {:else if error}<p class="mr-auto text-sm text-danger" role="alert">{error}</p>{/if}
                 <Button variant="subtle" disabled={busy} onclick={onclose}>Cancel</Button>
@@ -228,3 +228,18 @@
         </div>
     {/snippet}
 </Modal>
+
+<style>
+    .charge-picker {
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr));
+    }
+
+    .charge-picker :global(table) {
+        table-layout: fixed;
+    }
+
+    .values.grid-cols-5 {
+        grid-template-columns: repeat(auto-fit, minmax(90px, 1fr));
+        gap: 6px 12px;
+    }
+</style>

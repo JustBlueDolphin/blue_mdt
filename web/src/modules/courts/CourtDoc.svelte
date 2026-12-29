@@ -129,7 +129,7 @@
         <p class="text-sm text-dim">Loading…</p>
     {:else}
         <header class="card head">
-            <div class="min-w-0 flex-1">
+            <div class="min-w-0 flex-1 basis-80">
                 <h1 class="truncate" title={doc.title}>{doc.title}</h1>
                 <div class="facts">
                     <Badge status={DOC_STATUS[doc.status]} /><Visibility value={doc.visibility} />

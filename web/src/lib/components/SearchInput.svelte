@@ -33,11 +33,13 @@
         }}
     />
     {#if value}
-        <button
-            aria-label="Clear"
+        <button type="button"
+            aria-label="Clear search"
             class="text-dim hover:text-text"
             onclick={() => {
+                clearTimeout(timer)
                 value = ''
+                input?.focus()
                 onsearch?.('')
             }}><Icon name="x" size={14} /></button
         >
@@ -48,27 +50,29 @@
     .search {
         display: flex;
         align-items: center;
-        gap: 9px;
-        height: 36px;
+        gap: 8px;
+        min-width: 0;
+        max-width: 100%;
+        height: var(--toolbar-height);
         padding: 0 11px;
         border-radius: var(--radius-sm);
-        background: var(--card);
+        background: var(--well);
+        box-shadow: var(--field-rest);
         font-size: 14px;
         transition: box-shadow 140ms var(--ease);
     }
 
-    /* In a box or a dialog it is dark, as every field. */
-    :global(.card:not(.head)) .search {
-        background: var(--well);
+    .search button {
+        display: grid;
+        place-items: center;
+        width: 28px;
+        height: 28px;
+        margin-right: -6px;
+        border-radius: var(--radius-sm);
     }
 
-    :global(.card:not(.head)) .search:not(:focus-within) {
-        box-shadow: inset 0 0 0 1px var(--line);
-    }
-
-    .search:focus-within {
-        box-shadow: inset 0 0 0 1px var(--accent-light), 0 0 0 3px var(--accent-25);
-    }
+    .search:hover { box-shadow: inset 0 0 0 1px var(--border-strong); }
+    .search:focus-within { box-shadow: var(--field-focus); }
 
     /* The box around it is the field. */
     .search input {

@@ -178,29 +178,29 @@
 {/snippet}
 
 <div class="page roster" data-mdt-list>
-    <header>
-        <div class="title">
-            <p>{current?.name ?? 'Department of Public Safety'}</p>
+    <header class="card head">
+        <div class="min-w-0 flex-1 basis-72">
             <h1>Staff roster</h1>
+            <div class="facts" aria-live="polite">
+                <span class="wrap-anywhere">{current?.name ?? 'Department of Public Safety'}</span>
+                {#if result && connected}
+                    <span><strong>{result.onDuty}</strong> on duty</span>
+                    <span><strong>{result.all}</strong> total</span>
+                {/if}
+                {#if filtered}<button class="reset" onclick={reset}>Reset filters</button>{/if}
+            </div>
         </div>
         <div class="links">
-            <button onclick={() => open('guide', { guide: serviceFor(current ?? local).short })}>
+            <Button variant="subtle" onclick={() => open('guide', { guide: serviceFor(current ?? local).short })}>
                 <Icon name="book" size={16} />Department guide
-            </button>
+            </Button>
             {#if training}
-                <button onclick={() => open(training.id)}><Icon name="shield" size={16} />{training.title}</button>
+                <Button variant="subtle" onclick={() => open(training.id)}><Icon name="shield" size={16} />{training.title}</Button>
             {/if}
             {#if getPage('permissions')}
-                <button onclick={() => open('permissions', { department: session.me?.superadmin && department || home })}>
+                <Button variant="subtle" onclick={() => open('permissions', { department: session.me?.superadmin && department || home })}>
                     <Icon name="lock" size={15} />Permissions
-                </button>
-            {/if}
-        </div>
-        <div class="summary" aria-live="polite">
-            {#if filtered}<button class="reset" onclick={reset}>Reset filters</button>{/if}
-            {#if result && connected}
-                <span><strong>{result.onDuty}</strong> on duty</span>
-                <span><strong>{result.all}</strong> total</span>
+                </Button>
             {/if}
         </div>
     </header>
@@ -238,9 +238,9 @@
                 <Icon name="down" size={17} />
             </label>
         {/if}
-        <div class="switch" role="group" aria-label="Roster view">
-            <button aria-pressed={board} onclick={() => board = true}><Icon name="dashboard" />Board</button>
-            <button aria-pressed={!board} onclick={() => board = false}><Icon name="list" />List</button>
+        <div class="chips switch" role="group" aria-label="Roster view">
+            <button class="chip" class:on={board} aria-pressed={board} onclick={() => board = true}><Icon name="dashboard" size={16} />Board</button>
+            <button class="chip" class:on={!board} aria-pressed={!board} onclick={() => board = false}><Icon name="list" size={16} />List</button>
         </div>
     </div>
 
@@ -354,39 +354,16 @@
     :global(#app .tablet) .roster { container: page-space roster / inline-size; }
     .roster {
         min-width: 0;
-        gap: 20px;
-        padding: 22px 26px 16px;
         overflow-y: auto;
-        line-height: 1.4;
-        color: var(--text);
     }
-    header {
-        display: grid;
-        grid-template-columns: minmax(0, 1fr) auto;
-        align-items: center;
-        flex: none;
-        gap: 3px 12px;
-    }
-    .title { grid-row: span 2; min-width: 0; }
-    .title p {
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-        font-size: 15px;
-        font-weight: 500;
-        color: var(--text-muted);
-    }
-    h1 { font-size: 35px; font-weight: 700; letter-spacing: -.037em; line-height: 1.17; }
-    .links, .summary, .filters, .department, .switch, .person, .actions div, .pager, footer,
-    .links button, .switch button, .edit, .duty { display: flex; align-items: center; }
-    .links, .summary { justify-content: flex-end; flex-wrap: wrap; gap: 3px 17px; }
-    .links button, .reset { min-height: 28px; gap: 6px; font-size: 13px; font-weight: 600; color: var(--text-muted); }
-    .links button:hover, .reset:hover { color: var(--accent-light); text-decoration: underline; }
-    .summary { color: var(--text-dim); font-size: 14px; min-height: 28px; }
-    .summary strong { margin-right: 3px; color: var(--text); font-size: 16px; font-weight: 650; }
-    .summary span + span { border-left: 1px solid var(--border-strong); padding-left: 17px; }
-    .summary strong, .pager { font-variant-numeric: tabular-nums; }
-    .filters { flex: none; gap: 16px; }
+    .links, .filters, .department, .person, .actions div, .pager, footer,
+    .switch button, .edit, .duty { display: flex; align-items: center; }
+    .links { flex-wrap: wrap; gap: 8px; }
+    .reset { color: var(--accent-light); font-size: 13px; font-weight: 600; }
+    .reset:hover { text-decoration: underline; }
+    .facts strong { color: var(--text); font-weight: 600; }
+    .facts strong, .pager { font-variant-numeric: tabular-nums; }
+    .filters { flex: none; gap: var(--column-gap); }
     .department { flex: 1 1 230px; min-width: 0; max-width: 365px; }
     .department label { flex: 1; }
     .status-filter { flex: 0 1 178px; min-width: 128px; }
@@ -394,30 +371,30 @@
     label :global(svg) { position: absolute; right: 12px; pointer-events: none; color: var(--text-muted); }
     .search { flex: 2 1 245px; }
     .search :global(svg) { left: 14px; }
-    input, select, .mine, .switch, .pager button {
-        height: 42px;
-        border: 1px solid var(--border-strong);
+    input, select, .mine, .pager button {
+        height: var(--toolbar-height);
+        font-size: 14px;
+    }
+    .mine, .pager button {
         border-radius: var(--radius-sm);
         background: var(--well);
-        color: var(--text);
-        font-size: 14px;
-        font-weight: 500;
-        box-shadow: none;
+        box-shadow: var(--field-rest);
+        display: grid;
+        place-items: center;
+        width: var(--toolbar-height);
+        color: var(--text-muted);
     }
     input, select { width: 100%; min-width: 0; text-overflow: ellipsis; }
     input { padding: 0 12px 0 41px; }
     select, input::-webkit-search-cancel-button { cursor: pointer; }
     label select { appearance: none; padding: 0 36px 0 13px; }
-    input:focus, select:focus { border-color: var(--accent-light); box-shadow: 0 0 0 2px var(--accent-25); }
-    .mine, .pager button { display: grid; place-items: center; width: 42px; color: var(--text-muted); }
     .department:has(.mine) select { border-radius: var(--radius-sm) 0 0 var(--radius-sm); }
-    .mine { margin-left: -1px; border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
-    .mine[aria-pressed=true] { background: var(--chosen); color: var(--accent-light); }
-    .switch { flex: none; overflow: hidden; }
-    .switch button { height: 100%; justify-content: center; padding: 0 20px; gap: 9px; font-size: 15px; font-weight: 600; color: var(--text-muted); }
-    .switch button[aria-pressed=true] { background: var(--accent); color: var(--action-ink, var(--rail)); font-weight: 700; }
-    .switch button:focus-visible { outline-offset: -3px; outline-color: currentColor; }
-    .switch button[aria-pressed=false]:hover, .mine:hover, .pager button:hover:not(:disabled) { background: var(--card-hover); color: var(--text); }
+    .department select:focus { position: relative; }
+    .mine { flex: none; margin-left: -1px; border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
+    .mine[aria-pressed=true] { background: var(--chosen); color: var(--accent-light); box-shadow: var(--field-rest), inset 0 -2px var(--accent-mark); }
+    .switch { flex: none; }
+    .switch button { justify-content: center; gap: 6px; }
+    .mine[aria-pressed=false]:hover, .pager button:hover:not(:disabled) { background: var(--card-hover); color: var(--text); }
     .message {
         display: flex;
         flex-direction: column;
@@ -481,8 +458,7 @@
     .pager button:disabled { opacity: .4; }
 
     @container roster (max-width: 1080px) {
-        .filters { gap: 10px; }
-        .switch button { padding-inline: 14px; }
+        .filters { gap: 8px; }
         .actions { width: 67px; }
         .edit span, .last { display: none; }
         .compact-seen { display: block; }
@@ -501,27 +477,15 @@
         .state { width: 18%; }
         .names strong, td, .duty { font-size: 13.5px; }
         .person { gap: 8px; }
-        .title p { font-size: 14px; }
-        h1 { font-size: 28px; }
-        .links { gap: 2px 10px; }
         .links :global(svg) { display: none; }
-        .switch button { padding-inline: 11px; font-size: 14px; }
+        .switch button { padding-inline: 8px; }
     }
     @container roster (max-width: 695px) {
-        header { grid-template-columns: minmax(0, 1fr) auto; }
-        .title { grid-row: auto; }
-        .links { grid-row: 2; grid-column: 1 / -1; justify-content: flex-start; }
-        .summary { align-self: end; gap: 3px 9px; max-width: 168px; font-size: 13px; }
-        .summary span + span { padding-left: 9px; }
-        .summary strong { font-size: 14px; }
-        .reset { min-height: 22px; }
-        .filters { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 9px; }
+        .filters { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
         .search { grid-column: 1 / -1; grid-row: 1; }
         .department { max-width: none; }
         .switch, .board .department { grid-column: 1 / -1; }
         .switch button { flex: 1; }
-        input, label select, .switch, .mine { height: 38px; font-size: 13px; }
-        .mine { width: 34px; }
         .status-filter { min-width: 0; }
         .position { display: none; }
         .compact-role { display: block; }
@@ -541,19 +505,9 @@
         .pager { gap: 4px; }
     }
     @container roster (max-width: 380px) {
-        header { grid-template-columns: minmax(0, 1fr); }
-        .summary { justify-content: flex-start; max-width: none; min-height: 20px; }
         .person :global(.grid) { display: none; }
         .state { width: 82px; }
-        .links button { font-size: 12px; }
         label select { padding-left: 8px; padding-right: 24px; }
         label :global(svg) { right: 6px; }
-    }
-    @media (max-height: 795px), (max-width: 880px) {
-        .roster { gap: 14px; padding: 16px 14px 13px; }
-    }
-    @media (max-height: 560px) {
-        .roster { gap: 10px; padding-block: 10px; }
-        h1 { font-size: 24px; }
     }
 </style>

@@ -463,11 +463,11 @@
     .entry strong { font-size: 14px; font-weight: 600; }
     .directory .scrolling:has(.group-label) .entry { scroll-margin-top: 40px; }
     .entry[aria-pressed='true'] {
-        box-shadow: inset 3px 0 var(--accent);
+        box-shadow: inset 3px 0 var(--accent-mark);
         background: color-mix(in srgb, var(--accent) 12%, var(--well));
     }
     .markers { grid-area: 1 / 2 / 3 / 3; color: var(--text-dim); }
-    .entry[aria-pressed='true'] .markers { color: var(--accent); }
+    .entry[aria-pressed='true'] .markers { color: var(--accent-light); }
     .note { grid-column: 1; line-height: 1.35; }
     .hint { padding: 12px 16px; line-height: 1.45; border-top: 1px solid var(--line); }
     .rule-head { display: grid; gap: 10px; padding: 14px 16px; }

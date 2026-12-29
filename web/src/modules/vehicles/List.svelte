@@ -79,7 +79,7 @@
             const result = kind === 'vehicle' ? await call('vehicles.lookup', { query: input })
                 : await call('vehicles.weapon.observe', { serial: input })
             if (generation !== session.generation || (kind === 'vehicle' && input !== query.trim())) return
-            if (result.stock) { preview = result; stock = true; unavailable = null; return }
+            if (result.stock) { ++loadNumber; preview = result; stock = true; unavailable = null; return }
             if (result.scratched) return toast('VIN is scratched. Identity is withheld.', 'error')
             dialog = null
             table?.reload()
@@ -110,27 +110,30 @@
             <p class="w-full text-sm text-muted">Use /mdtimpound beside an empty vehicle in a lot drop-off zone. The VIN is registered automatically when permitted. The owner pays the lot and storage fees. A police hold stops collection. Staff release waives the fees.</p>
         {/if}
     </header>
-    {#if preview}<StockRegistration registration={preview} />{/if}
-    <DataTable bind:this={table} {columns} key={kind + ':' + onlyOpen + ':' + linkVersion} load={list}
-        onrowclick={(row) => open(kind, { id: row.id })}
-        empty={unavailable ?? (stock ? 'Enter an exact plate and choose Look up vehicle to check its Qbox registration.' : 'No matching records.')}>
-        {#snippet cell(row, column)}
-            {#if column.key === 'title'}
-                <p class="text-[15px] font-semibold">{row.title}</p>
-                {#if kind === 'impound' || kind === 'bolo'}
-                    <p class="sub">
-                        {#if row.data.subjectType}<span>{row.data.subjectType === 'person' ? 'Person' : 'Vehicle'}</span>{/if}
-                        <span>{row.subject}</span>
-                        {#if row.data.reason}<span>{row.data.reason}</span>{/if}
-                    </p>
-                {/if}
-            {:else if column.key === 'status'}
-                <Badge status={status(row.status)} />
-            {:else if row.updated_at}
-                <span class="text-sm text-muted" title={vehicleDateTime(row.updated_at)}>{ago(seconds(row.updated_at))}</span>
-            {:else}<span class="text-sm text-muted">Unknown</span>{/if}
-        {/snippet}
-    </DataTable>
+    {#if preview && stock}
+        <StockRegistration registration={preview} />
+    {:else}
+        <DataTable bind:this={table} {columns} key={kind + ':' + onlyOpen + ':' + linkVersion} load={list}
+            onrowclick={(row) => open(kind, { id: row.id })}
+            empty={unavailable ?? (stock ? 'Enter an exact plate and choose Look up vehicle to check its Qbox registration.' : 'No matching records.')}>
+            {#snippet cell(row, column)}
+                {#if column.key === 'title'}
+                    <p class="text-[15px] font-semibold">{row.title}</p>
+                    {#if kind === 'impound' || kind === 'bolo'}
+                        <p class="sub">
+                            {#if row.data.subjectType}<span>{row.data.subjectType === 'person' ? 'Person' : 'Vehicle'}</span>{/if}
+                            <span>{row.subject}</span>
+                            {#if row.data.reason}<span>{row.data.reason}</span>{/if}
+                        </p>
+                    {/if}
+                {:else if column.key === 'status'}
+                    <Badge status={status(row.status)} />
+                {:else if row.updated_at}
+                    <span class="text-sm text-muted" title={vehicleDateTime(row.updated_at)}>{ago(seconds(row.updated_at))}</span>
+                {:else}<span class="text-sm text-muted">Unknown</span>{/if}
+            {/snippet}
+        </DataTable>
+    {/if}
 </div>
 
 {#if dialog === 'bolo'}

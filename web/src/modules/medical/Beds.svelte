@@ -57,7 +57,7 @@
     {:else if !rows}
         <p class="text-sm text-dim">Checking beds…</p>
     {:else}
-        <div class="grid grid-cols-3 items-start gap-4">
+        <div class="hospitals">
             {#each [...new Set(rows.map(r => r.hospital))] as hospital (hospital)}
                 {@const beds = rows.filter(r => r.hospital === hospital)}
                 {@const free = beds.filter(b => !b.occupied)}
@@ -96,3 +96,12 @@
         </div>
     {/if}
 </div>
+
+<style>
+    .hospitals {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
+        align-items: start;
+        gap: var(--column-gap);
+    }
+</style>

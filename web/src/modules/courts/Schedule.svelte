@@ -62,7 +62,7 @@
         <TextField label="Case number" bind:value={form.caseNo} maxlength={32} />
     </div>
     <TextField label="Title" bind:value={form.title} maxlength={160} placeholder="State v. Reyes" />
-    <div class="grid grid-cols-[minmax(0,1fr)_110px_minmax(0,1fr)] gap-3">
+    <div class="grid grid-cols-[minmax(234px,1fr)_110px_minmax(0,1fr)] gap-3">
         <TextField label="Starts" type="datetime-local" bind:value={form.when} error={timeError} />
         <TextField label="Minutes" type="number" bind:value={form.duration} error={durationError} />
         <TextField label="Courtroom" bind:value={form.courtroom} maxlength={48} placeholder="Courtroom 1" />

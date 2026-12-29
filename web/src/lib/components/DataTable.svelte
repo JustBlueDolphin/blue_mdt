@@ -28,11 +28,20 @@
         try {
             const result = await load({ page: to, perPage })
             if (id !== request) return
+            const count = result?.total ?? result?.rows?.length ?? 0
+            // A live update can remove the last row on the current page.
+            const lastPage = Math.max(1, Math.ceil(count / perPage))
+            if (to > lastPage && count > 0 && !result?.rows?.length) return reload(lastPage)
             rows = result?.rows ?? []
-            total = result?.total ?? rows.length
-            page = to
+            total = count
+            page = Math.min(to, lastPage)
         } catch (err) {
-            if (id === request) error = errorText(err)
+            if (id === request) {
+                rows = []
+                total = 0
+                page = to
+                error = errorText(err)
+            }
         } finally {
             if (id === request) {
                 loading = false
@@ -58,12 +67,12 @@
 </script>
 
 {#snippet list()}
-    <table class="w-full border-separate border-spacing-0" class:table-fixed={title && columns.length === 1}>
+    <table aria-busy={loading} class="w-full border-separate border-spacing-0" class:table-fixed={title && columns.length === 1}>
         {#if columns.some((column) => column.label)}
             <thead class="sticky top-0 z-[1]">
                 <tr>
                     {#each columns as column (column.key)}
-                        <th class="label h-10 bg-card px-3 text-left" style:width={column.width} style:text-align={column.align}>{column.label}</th>
+                        <th scope="col" class="label h-10 bg-card px-3 text-left" style:width={column.width} style:text-align={column.align}>{column.label}</th>
                     {/each}
                 </tr>
             </thead>
@@ -83,28 +92,73 @@
         </tbody>
     </table>
     {#if error}
-        <p class="px-3 py-2 text-sm text-danger">{error}</p>
-    {:else if !loading && rows.length === 0}
-        <p class="px-3 py-2 text-sm text-dim">{empty}</p>
+        <div class="list-message text-danger" role="alert">
+            <span>{error}</span>
+            <button type="button" class="font-semibold underline" onclick={() => reload()}>Try again</button>
+        </div>
+    {:else if !rows.length}
+        <p class="list-message text-dim" role="status">{loading || !loaded ? 'Loading…' : empty}</p>
     {/if}
 {/snippet}
 
 {#if title}
     <Card {title} count={loaded && !error ? total : null} open={!loaded || !!error || total > 0} class={className}>
-        <div data-mdt-list class="-mx-3 -my-1.5">
+        <div data-mdt-list class="-mx-3 -my-1 overflow-x-auto">
             {@render list()}
             {#if total > perPage}<div class="mt-1 px-2"><Pagination {page} {perPage} {total} onchange={(p) => reload(p)} /></div>{/if}
         </div>
     </Card>
 {:else}
-    <div data-mdt-list class="card min-h-0 flex-1 gap-2 px-2 pt-1 pb-3 {className}">
-        <div class="min-h-0 flex-1 overflow-auto">{@render list()}</div>
-        <Pagination {page} {perPage} {total} onchange={(p) => reload(p)} />
+    <div data-mdt-list class="list-frame card min-h-0 flex-1 {className}">
+        <div class="list-scroll min-h-0 flex-1 overflow-auto">{@render list()}</div>
+        {#if total > 0}
+            <div class="list-footer">
+                <Pagination {page} {perPage} {total} onchange={(p) => reload(p)} />
+            </div>
+        {/if}
     </div>
 {/if}
 
 <style>
+    .list-frame {
+        overflow: hidden;
+        padding: 1px;
+    }
+
+    .list-scroll {
+        scroll-padding-top: 40px;
+        scrollbar-width: thin;
+    }
+
+    .list-footer {
+        padding: 8px 12px;
+        background: var(--well);
+        border-top: 1px solid var(--line);
+    }
+
+    .list-message {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+        gap: 12px;
+        padding: 24px 16px;
+        font-size: 14px;
+    }
+
+    .list-frame th {
+        color: var(--text-muted);
+        background: var(--table-head);
+        border-bottom: 1px solid var(--line);
+    }
+
+    .list-frame :is(td, th):first-child {
+        padding-left: 16px;
+    }
+
     .line td {
+        overflow-wrap: anywhere;
         border-top: 1px solid var(--line);
         color: var(--text);
     }
@@ -115,6 +169,7 @@
 
     .clickable {
         cursor: pointer;
+        outline-offset: -2px;
     }
 
     /* The same arrow as a .row that opens something. */

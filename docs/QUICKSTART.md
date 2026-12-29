@@ -77,8 +77,10 @@ The tablet can rename existing police grades and change the amount Qbox pays eac
 
 ### Upgrade and check access
 
-For 0.4.1, back up the database and replace the complete resource while it is stopped. Keep your own configuration.
-The first start adds revision tracking to reports and bills and a registration link to reports. Update the tablet
+Back up the database and replace the complete resource while it is stopped. Keep your own configuration.
+Version 0.4.2 updates the in-game tablet. It requires no database changes when upgrading from 0.4.1.
+
+When upgrading from before 0.4.1, the first start adds revision tracking to reports and bills and a registration link to reports. Update the tablet
 and Lua files together. An older tablet cannot send the required revisions.
 
 Check **Where fines go** before collecting new fines. A blank destination removes the payment. Choose **City court collections**

@@ -28,7 +28,7 @@
         { key: 'title', label: 'Document' },
         { key: 'caseNo', label: 'Case', width: '140px' },
         { key: 'status', label: 'Status', width: '130px' },
-        { key: 'updatedAt', label: 'Changed', width: '110px' },
+        { key: 'updatedAt', label: 'Changed', width: '132px' },
     ]
     const statuses = Object.entries(DOC_STATUS).map(([value, s]) => ({ value, label: s.label }))
 
@@ -64,7 +64,7 @@
             {:else if column.key === 'status'}
                 <Badge status={DOC_STATUS[row.status]} />
             {:else if column.key === 'updatedAt'}
-                <span class="text-sm text-muted">{ago(row.updatedAt)}</span>
+                <span class="text-sm text-muted whitespace-nowrap">{ago(row.updatedAt)}</span>
             {/if}
         {/snippet}
     </DataTable>

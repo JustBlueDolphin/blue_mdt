@@ -41,6 +41,7 @@ export function ago(seconds) {
 }
 
 export const money = (n) => '$' + Number(n ?? 0).toLocaleString('en-US')
+export const quantity = (n, unit) => `${n ?? 0} ${unit}${Number(n) === 1 ? '' : 's'}`
 
 /** Why a typed number would be refused by the server, or null when it fits. */
 export const limit = (value, min, max) => (Number.isInteger(value) && value >= min && value <= max ? null : `Use ${min} to ${max.toLocaleString('en-US')}.`)

@@ -21,6 +21,8 @@
         class="h-9 min-w-0 px-3 text-sm"
         {type}
         {placeholder}
+        aria-label={label || placeholder}
+        aria-invalid={error ? true : undefined}
         {maxlength}
         {disabled}
         bind:value

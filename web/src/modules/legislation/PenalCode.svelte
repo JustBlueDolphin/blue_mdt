@@ -4,7 +4,7 @@
     import { Button } from '$kit'
     import { throttledReload } from '$lib/reload.js'
     import { call, onPush } from '$lib/api.js'
-    import { dateTime } from '$lib/format.js'
+    import { dateTime, quantity } from '$lib/format.js'
     import { open, router } from '$lib/router.svelte.js'
     import DataTable from '$lib/components/DataTable.svelte'
     import SearchInput from '$lib/components/SearchInput.svelte'
@@ -15,7 +15,7 @@
     import { focus } from './focus.svelte.js'
     import { CLASSES, classOf, money, say } from './util.js'
 
-    let { tab } = $props()
+    let { tab, narrow = false } = $props()
     let query = $state('')
     let cls = $state(null)
     let scope = $state('current')
@@ -26,13 +26,13 @@
 
     const scopes = [{ value: 'current', label: 'In force' }, { value: 'upcoming', label: 'Upcoming' }]
     const classes = $derived(CLASSES.map(({ value, label }) => ({ value, label: `${label} (${counts[value] ?? 0})` })))
-    const columns = $derived([
-        ...(router.dock ? [] : [{ key: 'code', label: 'Code', width: '110px' }]),
+    const columns = $derived(narrow ? [{ key: 'title', label: 'Offence' }] : [
+        { key: 'code', label: 'Code', width: '110px' },
         { key: 'title', label: 'Offence' },
-        ...(router.dock ? [] : [{ key: 'class', label: 'Class', width: '150px' }]),
-        { key: 'fine', label: 'Fine', width: router.dock ? '80px' : '110px', align: 'right' },
-        { key: 'jail', label: 'Months', width: router.dock ? '72px' : '90px', align: 'right' },
-        { key: 'points', label: 'Points', width: router.dock ? '75px' : '95px', align: 'right' },
+        { key: 'class', label: 'Class', width: '150px' },
+        { key: 'fine', label: 'Fine', width: '110px', align: 'right' },
+        { key: 'jail', label: 'Months', width: '90px', align: 'right' },
+        { key: 'points', label: 'Points', width: '95px', align: 'right' },
     ])
 
     let listRequest = 0
@@ -89,7 +89,7 @@
         </dl>
         {#if selected.description}<p class="text-sm wrap-anywhere whitespace-pre-wrap">{selected.description}</p>{/if}
         {#if selected.lawId}
-            <button class="row" onclick={() => { if (open('law', { id: selected.lawId }) && router.dock) select(null) }}>
+            <button class="row" onclick={() => { if (open('law', { id: selected.lawId }) && narrow) select(null) }}>
                 <span class="min-w-0 flex-1 text-sm font-semibold wrap-anywhere">{selected.lawTitle ?? 'Law'}</span>
                 <span class="text-[13px] text-muted">Version {selected.version}</span>
             </button>
@@ -111,15 +111,20 @@
     {#if selectError}<p class="text-sm text-danger">{selectError}</p>{/if}
     <div class="flex min-h-0 flex-1 gap-4">
         <DataTable bind:this={table} {columns} {load} key={`${cls}:${scope}`} perPage={50} onrowclick={select}
-            class={`[&_td]:py-2 [&_th:last-child]:pr-8 ${router.dock ? '[&_table]:min-w-0! [&_td]:px-1.5 [&_th]:px-1.5' : ''}`}
+            class="[&_td]:py-2 [&_th:last-child]:pr-8"
             empty={query || cls ? 'No charges match. Try another search or class.' : scope === 'current' ? 'No charges are in force.' : 'No changes are scheduled.'}>
             {#snippet cell(row, column)}
                 {#if column.key === 'code'}
                     <span class="font-semibold text-muted tabular-nums wrap-anywhere">{row.code}</span>
                 {:else if column.key === 'title'}
                     <p class="text-[15px] font-semibold wrap-anywhere">{row.title}</p>
-                    {#if router.dock}
+                    {#if narrow}
                         <p class="sub"><span class="font-semibold text-muted wrap-anywhere">{row.code}</span><Badge status={classOf(row.class)} /></p>
+                        <p class="sub tabular-nums">
+                            <span>{money(row.fine)}</span>
+                            <span>{quantity(row.jail, 'month')}</span>
+                            <span>{quantity(row.points, 'point')}</span>
+                        </p>
                     {/if}
                     {#if row.repealedAt}<p class="sub">Repealed from {dateTime(row.repealedAt)}</p>{/if}
                     {#if scope === 'upcoming'}<p class="sub">In force from {dateTime(row.effectiveAt)}</p>{/if}
@@ -132,7 +137,7 @@
                 {/if}
             {/snippet}
         </DataTable>
-        {#if selected && !router.dock}
+        {#if selected && !narrow}
             <aside class="w-[30%] max-w-md overflow-y-auto">
                 {#key selected.id}
                     <Card title={selected.code}>
@@ -145,7 +150,7 @@
     </div>
 </div>
 
-{#if selected && router.dock && router.active === tab.key}
+{#if selected && narrow && router.active === tab.key}
     <Modal title={selected.code} draftKey={false} onclose={() => select(null)}>
         {@render details()}
     </Modal>

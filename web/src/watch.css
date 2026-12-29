@@ -1,10 +1,17 @@
 /* Watch shares its colour variables with the MDT's existing kit and dialogs. */
 html[data-tone] {
-    --font: 'Segoe UI', system-ui, sans-serif;
+    --page-heading:28px;
+    --page-gap:16px;
+    --column-gap:16px;
+    --toolbar-height:36px;
+    --field-line:color-mix(in srgb, var(--line) 38%, var(--border-strong));
+    --field-rest:inset 0 0 0 1px var(--field-line);
+    --field-focus:inset 0 0 0 1px var(--accent-mark), 0 0 0 2px var(--accent-25);
+    --font: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
     --font-display: var(--font);
     --font-mono:'JetBrains Mono', consoles, monospace;
     --scale: clamp(.91, min(100vw / 1540px, 100vh / 865px), 2.4);
-    --radius: 5px;
+    --radius: 6px;
     --radius-sm: 4px;
     --surface:var(--card);
     --surface-hover:var(--card-hover);
@@ -28,7 +35,7 @@ html[data-tone] {
     --tab-chosen:var(--card);
     --ok:#51d69a;
     --progress:#f8b35d;
-    --occupied:#ff777d;
+    --occupied:#ff8086;
     --scene:#a6a9ff;
     --in-service:#7ec6f7;
     --tone-green:var(--ok);
@@ -76,6 +83,7 @@ html[data-tone=light] {
     --tab-chosen:#fff;
     --chosen:color-mix(in srgb, var(--accent) 10%,white);
     --bar-colour:#fff;
+    --field-line:#a6b9c1;
     --ok:#14774f;
     --occupied:#bf3248;
     --progress:#925715;
@@ -90,20 +98,20 @@ html[data-tone=light] {
     --red-dark:#a52a42;
 }
 html[data-tone=charcoal] {
-    --page:#131517;
-    --rail:#111315;
-    --card:#1d2023;
-    --pop:#23272b;
-    --neutral:#32363b;
-    --card-hover:#2b2f33;
-    --well:#181b1e;
-    --well-hover:#292d31;
-    --line:#34393f;
-    --border-strong:#555c64;
-    --text:#f7f7f8;
-    --text-muted:#d7dadd;
-    --text-dim:#a6afb8;
-    --table-head:#24282c;
+    --page:#131619;
+    --rail:#101316;
+    --card:#1d2125;
+    --pop:#24292e;
+    --neutral:#333a41;
+    --card-hover:#292f35;
+    --well:#171b1f;
+    --well-hover:#252b31;
+    --line:#353b42;
+    --border-strong:#59636e;
+    --text:#f3f5f7;
+    --text-muted:#c9d0d7;
+    --text-dim:#a9b3be;
+    --table-head:#242a30;
     --tone-blue:#99c7f5;
 }
 body,main,button,select,input,textarea {font-family:var(--font)}
@@ -111,10 +119,26 @@ main {font-size:15px;line-height:1.46}
 button{cursor:pointer}
 button:disabled{cursor:default}
 button,select,input,textarea{font-variant-numeric:tabular-nums}
-:where(button,a,input,select,textarea):focus-visible{outline:2px solid var(--accent-light);outline-offset:2px}
-#app main .btn.filled{color:var(--action-ink)}
-#app main .btn{font-weight:600;letter-spacing:0;border-radius:var(--radius-sm)}
-#app .tablet {--bar-height:66px;--tab-height:49px;--gutter:24px}
+/* Composite fields draw focus on their container. */
+#app :is(button,a,summary,[tabindex]):focus-visible {outline:2px solid var(--accent-mark);outline-offset:2px}
+#app .bar :is(.who,.tools-trigger,.menu-button,.top-button):focus-visible {outline-color:currentColor}
+#app .tabs button:focus-visible, #app .tablet .card :is(button,tr):focus-visible {outline-offset:-3px}
+#app .tablet .btn {font-weight:600;letter-spacing:0;border-radius:var(--radius-sm)}
+#app .tablet .btn:is(.filled,.accent) {
+    background:var(--accent);
+    color:var(--action-ink);
+    box-shadow:none;
+}
+#app .tablet .btn:is(.filled,.accent):hover:enabled {background:var(--accent-hover)}
+#app .tablet .btn:is(.filled,.accent):focus-visible {outline-color:var(--action-ink);outline-offset:-3px}
+#app .tablet .btn:disabled {
+    background:var(--neutral);
+    color:var(--text-dim);
+    box-shadow:none;
+    opacity:1;
+    cursor:not-allowed;
+}
+#app .tablet {--bar-height:64px;--tab-height:48px;--gutter:24px}
 html[data-tone=light] #app .tablet {color-scheme:light}
 #app .tablet.narrow:not(.docked){justify-self:center;margin:0}
 #app .tablet.docked{width:max(36%,542px);margin-right:.8%;height:97%;border-radius:8px;justify-self:end}
@@ -143,14 +167,14 @@ html[data-tone=light] #app .name i{filter:brightness(1.85)}
 #app .tools-trigger{margin-left:-10px}
 #app .narrow .tools-trigger{margin-left:-5px}
 #app .bar .menu{color:var(--text);background:var(--pop);box-shadow:var(--frame)}
-#app .notice-list{top:48px;right:-70px;max-width:calc(100vw - 32px);max-height:min(460px,calc(100vh / var(--scale) - var(--bar-height) - 38px));color:var(--text);background:var(--pop);box-shadow:var(--frame)}
+#app .notice-list{border:1px solid var(--border-strong);border-radius:var(--radius);top:48px;right:-70px;max-width:calc(100vw - 32px);max-height:min(460px,calc(100vh / var(--scale) - var(--bar-height) - 38px));color:var(--text);background:var(--pop);box-shadow:var(--frame)}
 #app .tools-popup{position:absolute;top:calc(var(--bar-height) - 4px);z-index:38;right:12px;display:flex;flex-direction:column;min-width:218px;gap:2px;max-height:calc(100% - var(--bar-height));overflow:auto;padding:6px;border:1px solid var(--line);background:var(--pop);border-radius:var(--radius);box-shadow:var(--frame)}
 #app .tools-popup button{display:flex;align-items:center;gap:12px;padding:10px 12px;font-size:14px;border-radius:var(--radius-sm)}
 #app .tools-popup button:hover{background:var(--chosen)}
 #app .tools-popup span{margin-left:auto;color:var(--text-dim);font-size:13px}
 #app .tab-strip{height:var(--tab-height);padding:0 15px 0 0;background:var(--tab-fill);border-top:1px solid var(--line);box-shadow:inset 0 -1px var(--line)}
 #app .tabs{--gap:0px;padding:0;min-height:100%}
-#app .tabs .tab{height:calc(var(--tab-height) - 1px);flex:0 1 202px;min-width:152px;border-radius:0;box-shadow:inset -1px 0 var(--line);color:var(--text-muted)}
+#app .tabs .tab{height:calc(var(--tab-height) - 1px);flex:0 1 228px;min-width:152px;border-radius:0;box-shadow:inset -1px 0 var(--line);color:var(--text-muted)}
 #app .tabs .tab.on{background:var(--tab-chosen);color:var(--text);box-shadow:inset 0 -3px var(--accent-mark),inset -1px 0 var(--line)}
 #app .tabs .tab:hover:not(.on,.held) {background:var(--card-hover);color:var(--text)}
 #app .tabs .tab .open{gap:10px;padding-left:15px;min-width:0}
@@ -159,7 +183,7 @@ html[data-tone=light] #app .name i{filter:brightness(1.85)}
 #app .tabs .tab .small{color:inherit}
 #app .tabs .tab .small:hover{background:color-mix(in srgb,currentColor 15%,transparent)}
 #app .tabs .tab .small.pinned{color:var(--accent-light)}
-#app .tabs .tab .sub{font-size:11px;color:var(--text-dim);margin-top:0}
+#app .tabs .tab .sub{font-size:12px;color:var(--text-dim);margin-top:0}
 #app .tabs.dragging .tab.held {background:var(--chosen);box-shadow:var(--frame-sm),inset 0 0 0 1px var(--accent-light);color:var(--text)}
 #app .bar .public-name { margin-left:auto }
 #app .bar .who { max-width:26% }
@@ -171,7 +195,7 @@ html[data-tone=light] #app .name i{filter:brightness(1.85)}
 #app .tablet [data-radio=onscene]{--led:var(--in-service)}
 #app .tablet [data-radio=enroute]{--led:var(--progress)}
 @media(max-height:790px){#app .tablet{--bar-height:60px;--tab-height:46px}}
-@media(max-width:1350px){#app .tablet{--gutter:18px}}
+@media(max-width:1350px){#app .tablet{--gutter:20px;--column-gap:12px}}
 @media(max-width:1120px){#app .bar .mast-name{font-size:18px}}
 @media(max-width:880px){html[data-tone]{--scale:1}}
 #app .narrow .bar{gap:7px;padding:0 8px}
@@ -203,53 +227,56 @@ html[data-tone=light] #app .name i{filter:brightness(1.85)}
 }
 /* Shared record and work surfaces, using the same palette as the chosen shell. */
 #app .tablet .page {
-    padding:var(--gutter);padding-bottom:18px;gap:18px;
+    padding:var(--gutter);padding-bottom:16px;gap:var(--page-gap);
     container:page-space / inline-size;
 }
-#app .tablet .head {padding:0;gap:13px}
-#app .tablet .head h1 {font-weight:750;letter-spacing:-.034em;font-size:28px;line-height:1.23}
-#app .tablet :is(.dashboard-page,.reports-page,.citizen-page) .head h1 {font-size:32px}
-#app .tablet .facts{font-size:14px;font-weight:500}
-#app .tablet :is(.dash-heading,.report-heading) .facts{font-size:16px}
-#app .tablet .head .btn {min-height:38px;font-size:14px;white-space:nowrap}
-#app .tablet .head .btn.subtle{border:1px solid var(--border-strong);color:var(--text);background:var(--well)}
-#app .tablet .head .btn.subtle:hover{background:var(--card-hover)}
-#app .tablet .head .btn.filled:hover {background:var(--accent-hover);color:var(--action-ink)}
-#app .tablet .cols {gap:14px;margin-right:0}
-#app .tablet .cols > div {scrollbar-gutter:auto;scrollbar-width:thin;padding-right:1px}
+#app .tablet .head {padding:0;gap:12px}
+#app .tablet .head h1 {
+    font-size:var(--page-heading);
+    line-height:1.22;
+    letter-spacing:-.025em;
+    font-weight:700;
+}
+#app .tablet .facts {font-size:14px;font-weight:400}
+#app .tablet .head .btn {min-height:var(--toolbar-height);font-size:14px;white-space:nowrap}
+#app .tablet .head .btn.subtle:enabled {box-shadow:var(--field-rest);color:var(--text);background:var(--well)}
+#app .tablet .head .btn.subtle:hover:enabled {background:var(--card-hover)}
+#app .tablet .cols {gap:var(--column-gap);margin-right:0}
+#app .tablet .cols > div {gap:var(--column-gap)}
+/* Reserve the 8px scrollbar inside the column gap so the cards align with the page edges. */
+#app .tablet:not(.narrow) .cols > div {margin-inline-end:-8px;padding-inline-end:0}
 #app .tablet section.card > header {
-    min-height:45px;background:var(--table-head);border-radius:var(--radius) var(--radius) 0 0;
+    min-height:40px;
+    background:var(--table-head);
+    border-radius:var(--radius) var(--radius) 0 0;
     box-shadow:inset 0 -1px var(--line);
 }
-#app .tablet section.card>header h2{font-size:15px;letter-spacing:-.01em;font-weight:700}
+#app .tablet section.card>header h2{font-size:15px;letter-spacing:-.01em;font-weight:600}
 #app .tablet section.card>header .count {color:var(--text-dim);font-weight:600}
 #app .tablet section.card>header .fold {opacity:.7}
 #app .tablet section.card>header .title:hover h2{color:var(--accent-light)}
 #app .tablet section.card>header:has([aria-expanded=false]){border-radius:var(--radius)}
-#app .tablet section.card > header > button:not(.title,.fold){color:var(--accent-light);font-size:13px}
+#app .tablet section.card > header > button:not(.title,.fold,.btn){color:var(--accent-light);font-size:13px}
 #app .tablet .notice{color:var(--text);background:color-mix(in srgb,var(--tone, var(--tone-blue)) 13%,var(--card));padding:12px 14px;font-weight:500;border:1px solid color-mix(in srgb,var(--tone,var(--tone-blue)) 44%,transparent)}
 #app .tablet .row{line-height:1.45}
 #app .tablet .cols .row:hover:not(:disabled){background-color:var(--card-hover)}
-#app .tablet .page table thead tr th{color:var(--text-muted);font-weight:700;background:var(--table-head);font-size:13.5px}
+#app .tablet .page table thead tr th{color:var(--text-muted);font-weight:600;background:var(--table-head);font-size:13px}
 #app .tablet .page table td{border-radius:0;line-height:1.5}
 #app .tablet .page table th:not(:last-child){white-space:nowrap}
-#app .watch .page section.card>header {min-height:40px;background:var(--well);box-shadow:inset 0 0 0 1px var(--line)}
-#app .watch .page section.card>header h2{font-size:16px}
-#app .watch .head h1{font-weight:700}
 #app .watch .page .row {padding-block:9px}
 #app .tablet table .clickable:focus-visible td {background:var(--chosen)}
 #app .tablet .page .sub {font-size:13px}
-#app .tablet .page .card button:focus-visible {outline-offset:-2px}
 #app .tablet button.ref {font-size:13px}
-#app .tablet .card .content:has(>.values:first-child) {padding-top:14px}
 #app .tablet .menu {max-width:calc(100vw - 36px)}
 #app .tablet :is(.bg-window,[role=dialog]){color:var(--text)}
 #app .tablet .chip.on {color:var(--accent-light)}
 #app .tablet .label{color:var(--text-muted)}
 #app .tablet .page :is(input,textarea)::placeholder {color:var(--text-dim)}
-html[data-tone=light] #app .tablet .text-white:not(.btn){color:var(--text)}
+/* Keep native date and time segments together in record cards and forms. */
+.grid.grid-cols-2:has(> * input[type="datetime-local"]) {
+    grid-template-columns:repeat(auto-fit,minmax(min(100%,234px),1fr));
+}
 html[data-tone=light] #app .tablet .bg-surface{box-shadow:inset 0 0 0 1px var(--line)}
-#app .tablet .btn.filled{color:var(--action-ink)}
 #app .tablet .badge {font-weight:600}
 #app .tablet .page .row {min-width:0}
 #app .tablet button.row::after{opacity:.65}
@@ -285,7 +312,7 @@ html[data-tone=light] #app .tablet .bg-surface{box-shadow:inset 0 0 0 1px var(--
 #app .watch .stats .figure-icon{order:-1;margin:0}
 #app .watch .dashboard-page .stats .value{font-size:24px}
 #app .watch .stats .figure .text-dim {display:none}
-#app .watch .dashboard-units .callsign{font-family:var(--font);font-size:16px;font-weight:700}
+#app .watch .dashboard-units .callsign{font-family:var(--font);font-size:15px;font-weight:600}
 
 /* A citizen's identity, follow-up and linked records share a common focus control. */
 #app .tablet .file-focus{gap:24px;flex:none;border-bottom:1px solid var(--line);margin-top:-2px}
@@ -314,15 +341,12 @@ html[data-tone=light] #app .tablet .bg-surface{box-shadow:inset 0 0 0 1px var(--
     #app .citizen-page .citizen-sections[data-focus=links] .citizen-links {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:start;grid-auto-rows:max-content}
 }
 /* Report index. */
-.report-filters {gap:14px}
+.report-filters {gap:12px}
 .report-filters .report-input {min-width:230px;flex:1}
 .report-filters .label{margin-right:4px;white-space:nowrap;font-size:14px}
-.report-filters :is(.report-input,select){height:41px;border:1px solid var(--border-strong);background:var(--well);border-radius:var(--radius-sm)}
+.report-filters :is(.report-input,select){height:var(--toolbar-height)}
 .report-filters select {padding:0 12px;width:clamp(150px,17%,280px);font-weight:500;font-size:14px}
 .report-filters .clear-filters {font-size:14px;font-weight:650;color:var(--accent-light)}
-#app .tablet .reports-page table td {padding-block:15px}
-#app .tablet .reports-page table thead th {height:43px}
-#app .tablet .reports-page table td p:first-child {font-weight:700}
 .compact-report{justify-content:space-between;font-size:13px;margin-bottom:8px}
 /* Constrained workspaces include docked panels and small screens. */
 @container page-space (max-width: 1110px){
@@ -337,7 +361,7 @@ html[data-tone=light] #app .tablet .bg-surface{box-shadow:inset 0 0 0 1px var(--
     .file-focus button{font-size:13px}
 }
 @container page-space (max-width: 880px) {
-    #app .tablet .head h1,#app .tablet :is(.dashboard-page,.reports-page,.citizen-page) .head h1{font-size:26px}
+    #app .tablet .head h1{font-size:24px}
     #app .tablet .head .facts {font-size:14px}
     #app .tablet .page .head .btn{min-height:34px;font-size:13px}
     #app .tablet .page .dash-heading {min-width:100%}
@@ -361,7 +385,7 @@ html[data-tone=light] #app .tablet .bg-surface{box-shadow:inset 0 0 0 1px var(--
     #app .tablet .page .head .btn {padding-inline:10px}
     #app .tablet .page .report-heading {min-width:100%}
     #app .tablet .page .report-filters .report-input{min-width:100%}
-    #app .tablet .page .head h1 {font-size:24px}
+    #app .tablet .page .head h1 {font-size:22px}
     #app .tablet .page .dash-actions button {font-size:13px;min-height:35px}
     #app .tablet .citizen-page .head>div:last-child{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%}
     #app .tablet .page .citizen-identity .card [role=group] .btn {min-width:100px}
@@ -376,8 +400,8 @@ html[data-tone=light] #app .tablet .bg-surface{box-shadow:inset 0 0 0 1px var(--
     #app .tablet .tab-strip .tab:not(.on) .small:not(.pinned){display:none}
 }
 @media(max-height:750px){
-    #app .tablet .page{gap:13px;padding-top:16px;padding-bottom:14px}
-    #app .tablet .dashboard-page .stats .figure{min-height:64px}
+    #app .tablet .page{--page-gap:12px;padding-top:16px;padding-bottom:12px}
+    #app .tablet .dashboard-page .stats .figure{min-height:48px}
     #app .tablet .file-focus{margin-top:0}
 }
 @media(prefers-reduced-motion:reduce){

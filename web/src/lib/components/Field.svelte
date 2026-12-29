@@ -7,8 +7,8 @@
     {#if label}<span class="label">{label}</span>{/if}
     {@render children?.()}
     {#if error}
-        <span class="text-xs text-danger">{error}</span>
+        <span role="alert" class="text-[13px] text-danger">{error}</span>
     {:else if hint}
-        <span class="text-xs text-dim">{hint}</span>
+        <span class="text-[13px] text-dim">{hint}</span>
     {/if}
 </label>

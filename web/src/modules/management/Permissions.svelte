@@ -95,16 +95,16 @@
             {#if mode === 'everyone'}
                 <span class="scope text-sm text-muted">All departments</span>
             {:else}
-                <select aria-label="Manage department" data-no-draft disabled={busy} value={dept.id}
+                <select aria-label="Manage department" title={dept.name} data-no-draft disabled={busy} value={dept.id}
                     onchange={event => { const id = Number(event.currentTarget.value); event.currentTarget.value = String(dept.id); select(id) }}>
                     {#each departments as d (d.id)}
-                        <option value={d.id}>{d.short} · {d.name}{count(d.id) ? ' · ' + count(d.id) + ' unsaved' : ''}</option>
+                        <option value={d.id}>{d.short}{count(d.id) ? ' · ' + count(d.id) + ' unsaved' : ''} · {d.name}</option>
                     {/each}
                 </select>
             {/if}
-            <div class="modes" role="group" aria-label="Permission settings">
+            <div class="chips modes" role="group" aria-label="Permission settings">
                 {#each Object.entries(modes) as [key, label]}
-                    <button type="button" disabled={busy} aria-label={label} aria-pressed={mode === key}
+                    <button type="button" class="chip" class:on={mode === key} disabled={busy} aria-label={label} aria-pressed={mode === key}
                         aria-describedby={key === 'roles' && roleChanges ? 'permissions-unsaved-count' : undefined}
                         onclick={() => select(dept.id, key)}>
                         {label}
@@ -143,20 +143,11 @@
 </div>
 
 <style>
-    .permissions { gap: 12px; min-width: 0; }
-    .head { gap: 8px 14px; }
-    select { height: 36px; min-width: 0; width: min(280px, 100%); padding: 0 10px; font-size: 14px; }
+    .permissions { min-width: 0; }
+    select { height: var(--toolbar-height); min-width: 0; width: min(320px, 100%); padding: 0 10px; font-size: 14px; text-overflow: ellipsis; }
     .scope { margin-right: 8px; }
-    .modes, .actions { display: flex; align-items: center; flex-wrap: wrap; }
-    .modes { padding: 3px; gap: 2px; background: var(--card); border-radius: var(--radius); }
-    .modes button {
-        min-height: 30px; padding: 4px 11px; border-radius: var(--radius-sm); font-size: 13px;
-        font-weight: 600; color: var(--text-muted);
-    }
-    .modes button:hover:not(:disabled) { background: var(--card-hover); color: var(--text); }
-    .modes button[aria-pressed="true"] { background: var(--chosen); color: var(--text); }
-    .pending { margin-left: 5px; color: var(--tone-amber); }
-    .actions { margin-left: auto; gap: 4px; }
+    .pending { margin-left: 4px; color: var(--tone-amber); }
+    .actions { display: flex; align-items: center; flex-wrap: wrap; margin-left: auto; gap: 8px; }
     :global(#app .tablet.narrow) .permissions { gap: 8px; overflow-y: auto; }
     :global(#app .tablet.narrow) .head { gap: 6px; }
     :global(.narrow) select { flex: 1 1 164px; width: auto; height: 32px; }

@@ -1,6 +1,6 @@
 <script>
     import { Button } from '$kit'
-    import { money } from '$lib/format.js'
+    import { money, quantity } from '$lib/format.js'
     import Select from '$lib/components/Select.svelte'
     import TextField from '$lib/components/TextField.svelte'
     import { fields, roles } from './negotiations.js'
@@ -20,11 +20,11 @@
 <div class="part flex flex-none flex-col gap-2" data-no-draft>
     <div class="flex flex-wrap items-end gap-2">
         <div class="min-w-0 flex-1 self-center">
-            <p class="truncate text-sm font-semibold" title={charge.title}>{charge.title}{!compact && charge.count > 1 ? ` ×${charge.count}` : ''}</p>
+            <p class="wrap-anywhere text-sm font-semibold">{charge.title}{!compact && charge.count > 1 ? ` ×${charge.count}` : ''}</p>
             <p class="sub">
                 <span>{charge.code}</span>
                 <span>{money(row.line.fine)}</span>
-                <span>{row.line.jail} months</span>
+                <span>{quantity(row.line.jail, 'month')}</span>
             </p>
         </div>
         {@render children?.()}
@@ -56,7 +56,7 @@
         </div>
     {:else if row.line.edited || row.line.parole || row.line.points || row.line.licencePoints}
         <p class="sub">
-            <span>{row.line.parole} months parole</span><span>{row.line.points} points</span><span>{row.line.licencePoints} licence points</span>
+            <span>{quantity(row.line.parole, 'month')} parole</span><span>{quantity(row.line.points, 'point')}</span><span>{quantity(row.line.licencePoints, 'licence point')}</span>
             {#if Object.keys(row.invalid).length}<span class="text-danger">Check amounts</span>{/if}
         </p>
     {/if}

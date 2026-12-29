@@ -118,7 +118,7 @@
         flex: 1;
         flex-direction: column;
         gap: 16px;
-        padding: 16px 12px 18px 20px;
+        padding: 16px 20px;
     }
 
     .page.scroll {
@@ -274,12 +274,14 @@
         gap: 2px;
         padding: 3px;
         border-radius: var(--radius-sm);
-        background: var(--card);
+        background: var(--well);
+        box-shadow: var(--field-rest);
+        max-width: 100%;
     }
 
     .chip {
-        height: 28px;
-        padding: 0 11px;
+        min-height: 30px;
+        padding: 4px 12px;
         border-radius: var(--radius-sm);
         font-size: 13px;
         font-weight: 600;
@@ -294,6 +296,7 @@
 
     .chip.on {
         background: var(--chosen);
+        box-shadow: inset 0 -2px var(--accent-mark);
         color: var(--text);
     }
 
@@ -428,7 +431,7 @@
         border-radius: var(--radius-sm);
         background-color: var(--well);
         color: var(--text);
-        box-shadow: inset 0 0 0 1px var(--line);
+        box-shadow: var(--field-rest);
         outline: none;
         caret-color: var(--accent-light);
         transition: box-shadow 140ms var(--ease);
@@ -439,11 +442,11 @@
     }
 
     :is(input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']), select, textarea):focus {
-        box-shadow: inset 0 0 0 1px var(--accent-light), 0 0 0 3px var(--accent-25);
+        box-shadow: var(--field-focus);
     }
 
     /* A field that you may not change is only its value. */
-    :is(input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']), select, textarea):disabled {
+    :is(input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']), select):disabled {
         height: 24px !important;
         padding: 0 !important;
         background: none;
@@ -451,6 +454,15 @@
         opacity: 1;
         font-size: 14.5px !important;
         font-weight: 600;
+    }
+
+    textarea:disabled {
+        min-height: 3lh;
+        resize: none;
+        background: transparent;
+        color: var(--text-muted);
+        box-shadow: none;
+        padding-inline: 0;
     }
 
     input:disabled::-webkit-calendar-picker-indicator {
@@ -488,15 +500,6 @@
 }
 
 /* The kit's buttons in these colours. Two classes and main, to win from the kit's own rules. */
-main .btn.filled {
-    background: var(--accent);
-    color: var(--color-white);
-}
-
-main .btn.filled:hover:not(:disabled) {
-    background: var(--accent-hover);
-}
-
 main .btn.subtle {
     background: var(--dark-5);
     color: var(--text);
