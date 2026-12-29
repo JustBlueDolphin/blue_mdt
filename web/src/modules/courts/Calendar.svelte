@@ -1,6 +1,7 @@
 <script>
     // The court calendar: one week of hearings by day, plus a list of hearings someone missed.
-    import { Button, Toggle } from '$kit'
+    import { Button } from '$kit'
+    import Toggle from '$lib/components/Toggle.svelte'
     import { throttledReload } from '$lib/reload.js'
     import { call, onPush } from '$lib/api.js'
     import { date, dateTime, time } from '$lib/format.js'

@@ -20,9 +20,9 @@ local CHUNK <const> = 500
 mdt.permission('management.view', 'Open Management', 'See the Management page of your departments: details, roles, permissions, sharing and tags.', { category = CATEGORY })
 mdt.permission('departments.manage', 'Edit department details', 'Change the name, short code, colour, logo and on-duty rule of your department.', { category = CATEGORY })
 mdt.permission('departments.jobs', 'Map jobs', 'Choose which qbx jobs, from which grade, belong to your department.', { category = CATEGORY })
-mdt.permission('roles.manage', 'Manage roles', 'Create, rename, rank and delete roles of your department ranked below you, and map them to job grades.', { category = CATEGORY })
-mdt.permission('roles.assign', 'Assign roles', 'Give roles ranked below you to individual people, or take them away.', { category = CATEGORY })
-mdt.permission('permissions.manage', 'Edit permissions', 'Grant and deny permissions to the roles of your department ranked below you. You can only set what you hold.', { category = CATEGORY })
+mdt.permission('roles.manage', 'Manage roles', 'Create, rename, reorder and delete department roles below your priority.', { category = CATEGORY })
+mdt.permission('roles.assign', 'Assign roles', 'Give department employees roles below your priority or revoke individual assignments.', { category = CATEGORY })
+mdt.permission('permissions.manage', 'Edit permissions', 'Grant and deny permissions for roles below your priority. You can only set what you hold.', { category = CATEGORY })
 mdt.permission('sharing.manage', 'Share records', "Choose which other departments may read your department's records.", { category = CATEGORY })
 mdt.permission('tags.manage', 'Manage tags', 'Create, edit and delete the tags your department uses.', { category = CATEGORY })
 mdt.permission('audit.view', 'Read the audit log', "Read the audit log of your department's members.", { category = CATEGORY })
@@ -68,7 +68,8 @@ local function chunked(sql, list, prefix)
         local params = {}
         for _, v in ipairs(prefix or {}) do params[#params + 1] = v end
         params[#params + 1] = part
-        for _, row in ipairs(MySQL.query.await(sql, params) or {}) do out[#out + 1] = row end
+        -- Never judge a policy change against an incomplete set of employees or grants.
+        for _, row in ipairs(assert(MySQL.query.await(sql, params))) do out[#out + 1] = row end
     end
     return out
 end
@@ -129,6 +130,7 @@ local shared = {
     SILENT = SILENT,
     TYPES = TYPES,
     SCOPE = SCOPE,
+    CHUNK = CHUNK,
     contains = contains,
     keys = keys,
     chunked = chunked,

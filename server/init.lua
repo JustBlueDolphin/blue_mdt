@@ -43,14 +43,15 @@ local function loadModule(name)
     return true
 end
 
-CreateThread(function()
-    if not migrate.run('core', 'sql') then
-        lib.print.error('core migration failed; the MDT will not start')
-        return
-    end
-
+local function initialise()
+    assert(migrate.run('core', 'sql'), 'core migration failed')
     departments.seedIfEmpty()
+    -- Complete each old department before anything can read a mixture of grades and role assignments.
+    require('server.core.roleUpgrade').run()
     departments.reload()
+    local lifecycle = require 'server.core.roleLifecycle'
+    lifecycle.listen()
+    lifecycle.reconcile()
 
     local loaded = {}
 
@@ -68,10 +69,20 @@ CreateThread(function()
 
     require('server.core.sharing').reload()
     require('server.core.tags').reload()
+end
 
+CreateThread(function()
+    departments.committed()
+    local ok, why = pcall(departments.change, initialise)
+    if not ok then
+        lib.print.error(('MDT startup stopped with access closed: %s'):format(why))
+        return
+    end
+    departments.published()
     mdt.ready = true
+    require('server.core.roleLifecycle').watch()
     browser.start()
-    lib.print.info(('ready with modules: %s'):format(table.concat(loaded, ', ')))
+    lib.print.info(('ready with modules: %s'):format(table.concat(mdt.modules, ', ')))
 end)
 
 ---Dispatch and other resources: blue_mdt:Alert(data) is handled by the dispatch module when installed.
@@ -82,5 +93,6 @@ exports('IsReady', function() return mdt.ready end)
 ---@param record table?
 ---@return boolean
 exports('Can', function(src, permission, record)
+    if not mdt.ready then return false end
     return (mdt.can(src, permission, record, { silent = true }))
 end)

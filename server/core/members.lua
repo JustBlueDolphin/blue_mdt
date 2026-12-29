@@ -1,6 +1,7 @@
 -- Department members whether they are online or not: from qbx player_groups (every job a character holds,
 -- not only the active one) and individual role grants. For rosters, officer profiles and pickers.
 local departments = require 'server.core.departments'
+local actor = require 'server.core.actor'
 local validate = require 'server.core.validate'
 
 local members = {}
@@ -19,7 +20,7 @@ function members.forget(cid)
     if cache[cid] == false then cacheCount = cacheCount - 1 end
     cache[cid] = nil; versions[cid] = (versions[cid] or 0) + 1
 end
-require('server.core.actor').onInvalidate(function(src)
+actor.onInvalidate(function(src)
     if not src then clear(); return end
     local p = exports.qbx_core:GetPlayer(src)
     if p then members.forget(p.PlayerData.citizenid) end
@@ -62,31 +63,33 @@ end
 ---@field callsign string?
 ---@field photo string?
 ---@field lastSeen integer?
----@field memberships { department: integer, job: string?, grade: integer?, rank: integer, role: string? }[]
+---@field memberships { department: integer, job: string?, grade: integer?, rank: integer, role: string?, roles: table<integer, true>? }[]
 
----The best role a grade (or a grant) gives in a department.
----@param dept MdtDepartment
----@param job string?
----@param grade integer?
----@param granted table<integer, true>?
----@return MdtRole?
-local function bestRole(dept, job, grade, granted)
+-- Keep the same tie break as the roster query, including duplicate priorities.
+local function outranks(role, best)
+    return not best or role.rank > best.rank or (role.rank == best.rank and role.id < best.id)
+end
+
+-- Resolve each job separately for offline staff and for protection against
+-- editing a senior colleague while they happen to be working another job.
+local function bestJobRole(dept, cid, job, grade, held)
     local best
-
     for _, role in ipairs(dept.roles) do
-        local viaGrade = job and role.grades[job] and role.grades[job][grade]
-
-        if (viaGrade or (granted and granted[role.id])) and (not best or role.rank > best.rank) then best = role end
+        local automatic, assigned = actor.jobRole(dept, role, cid, job, grade)
+        if automatic or assigned then
+            if held then held[role.id] = true end
+            if outranks(role, best) then best = role end
+        end
     end
-
     return best
 end
 
 ---Every member of these departments (or only `citizenid`, when given).
 ---@param deptIds integer[]
 ---@param citizenid string|string[]?
+---@param includeRoles boolean? Server-only role IDs for exact audience checks. Never cached or sent to clients.
 ---@return table<string, MdtMemberEntry>
-function members.of(deptIds, citizenid)
+function members.of(deptIds, citizenid, includeRoles)
     local jobs, jobList, roleIds = {}, {}, {}
     local filter = type(citizenid) == 'table' and citizenid or citizenid and { citizenid } or nil
     if filter and #filter == 0 then return {} end
@@ -108,36 +111,56 @@ function members.of(deptIds, citizenid)
         end
     end
 
-    ---@type table<string, table<integer, { job: string?, grade: integer?, granted: table<integer, true> }>>
+    ---@type table<string, table<integer, { job: string?, grade: integer?, role: MdtRole?, roles: table<integer, true>? }>>
     local found = {}
 
     local function slot(cid, deptId)
         found[cid] = found[cid] or {}
-        found[cid][deptId] = found[cid][deptId] or { granted = {} }
+        found[cid][deptId] = found[cid][deptId] or { roles = includeRoles == true and {} or nil }
         return found[cid][deptId]
     end
 
     if #jobList > 0 then
-        local rows = MySQL.query.await("SELECT citizenid, `group` AS job, grade FROM player_groups WHERE type = 'job' AND `group` IN (?)" .. suffix, filter and { jobList, filter } or { jobList }) or {}
+        local rows = MySQL.query.await("SELECT citizenid, `group` AS job, grade FROM player_groups WHERE type = 'job' AND `group` IN (?)" .. suffix, filter and { jobList, filter } or { jobList })
 
+        if not rows or stamp ~= epoch then return {}, 'stale' end
         for _, row in ipairs(rows) do
             for deptId, minGrade in pairs(jobs[row.job] or {}) do
                 if row.grade >= minGrade then
                     local s = slot(row.citizenid, deptId)
-                    local candidate = bestRole(departments.get(deptId), row.job, row.grade)
-                    local current = s.job and bestRole(departments.get(deptId), s.job, s.grade)
-                    if not s.job or (candidate and candidate.rank or 0) > (current and current.rank or 0) or ((candidate and candidate.rank or 0) == (current and current.rank or 0) and row.job < s.job) then s.job, s.grade = row.job, row.grade end
+                    local dept = departments.get(deptId)
+                    local candidate = bestJobRole(dept, row.citizenid, row.job, row.grade, s.roles)
+                    if dept.roleBased then
+                        -- Training and payroll follow Qbox seniority. A more privileged
+                        -- assignment on a second job still protects this member.
+                        if not s.job or row.grade > s.grade or (row.grade == s.grade and row.job < s.job) then
+                            s.job, s.grade = row.job, row.grade
+                        end
+                        if candidate and outranks(candidate, s.role) then s.role = candidate end
+                    else
+                        local rank, current = candidate and candidate.rank or 0, s.role and s.role.rank or 0
+                        if not s.job or rank > current or (rank == current and row.job < s.job) then
+                            s.job, s.grade, s.role = row.job, row.grade, candidate
+                        end
+                    end
                 end
             end
         end
     end
 
     if #roleIds > 0 then
-        local rows = MySQL.query.await('SELECT role_id, citizenid FROM blue_mdt_role_members WHERE role_id IN (?)' .. suffix, filter and { roleIds, filter } or { roleIds }) or {}
+        -- Only SQL NULL can create membership without a qualifying job.
+        local rows = MySQL.query.await([[SELECT role_id, citizenid, job_scope FROM blue_mdt_role_members
+            WHERE role_id IN (?) AND job_scope IS NULL]] .. suffix, filter and { roleIds, filter } or { roleIds })
 
+        if not rows or stamp ~= epoch then return {}, 'stale' end
         for _, row in ipairs(rows) do
             local role = departments.role(row.role_id)
-            if role then slot(row.citizenid, role.department).granted[role.id] = true end
+            if role and row.job_scope == nil then
+                local s = slot(row.citizenid, role.department)
+                if s.roles then s.roles[role.id] = true end
+                if outranks(role, s.role) then s.role = role end
+            end
         end
     end
 
@@ -170,8 +193,9 @@ function members.of(deptIds, citizenid)
             local list = {}
 
             for deptId, s in pairs(depts) do
-                local role = bestRole(departments.get(deptId) --[[@as MdtDepartment]], s.job, s.grade, s.granted)
-                list[#list + 1] = { department = deptId, job = s.job, grade = s.grade, rank = role and role.rank or 0, role = role and role.name or nil }
+                local role = s.role
+                list[#list + 1] = { department = deptId, job = s.job, grade = s.grade,
+                    rank = role and role.rank or 0, role = role and role.name or nil, roles = s.roles }
             end
 
             out[cid] = {
@@ -229,7 +253,7 @@ function members.get(citizenid)
     return found[citizenid], err
 end
 
--- Prefer the highest-ranking job membership; individual grants never move job ownership.
+-- An employed department takes precedence. Use its strongest role, then its ID.
 function members.owner(list)
     local best
     for _, m in ipairs(list) do
@@ -238,13 +262,16 @@ function members.owner(list)
     return best and best.department
 end
 
--- A character can qualify through several jobs at once, and hold a grade role manually too.
+-- A character can qualify through several jobs at once. Only list the jobs
+-- that still activate each assignment. SQL NULL grants have no job list.
 function members.roles(dept, cid)
     if #dept.roles == 0 then return {} end
     local ids, manual, grades = {}, {}, {}
     for _, role in ipairs(dept.roles) do ids[#ids + 1] = role.id end
-    for _, row in ipairs(MySQL.query.await([[SELECT role_id FROM blue_mdt_role_members
-        WHERE role_id IN (?) AND citizenid IN (?)]], { ids, { cid } })) do manual[row.role_id] = true end
+    for _, row in ipairs(MySQL.query.await([[SELECT role_id, job_scope FROM blue_mdt_role_members
+        WHERE role_id IN (?) AND citizenid IN (?) AND job_scope IS NULL]], { ids, { cid } })) do
+        if row.job_scope == nil then manual[row.role_id] = true end
+    end
     for _, row in ipairs(MySQL.query.await([[SELECT `group` AS job, grade FROM player_groups
         WHERE type = 'job' AND citizenid IN (?)]], { { cid } })) do
         local min = dept.jobs[row.job]
@@ -252,11 +279,21 @@ function members.roles(dept, cid)
     end
     local out = {}
     for _, role in ipairs(dept.roles) do
-        local mapped = false
+        local mapped, jobs = false, nil
         for job, grade in pairs(grades) do
-            if role.grades[job] and role.grades[job][grade] then mapped = true end
+            local automatic, assigned = actor.jobRole(dept, role, cid, job, grade)
+            if automatic then mapped = true end
+            if assigned then
+                jobs = jobs or {}
+                jobs[#jobs + 1] = job
+            end
         end
-        out[#out + 1] = { id = role.id, name = role.name, rank = role.rank, manual = manual[role.id] == true, grade = mapped }
+        if jobs then table.sort(jobs) end
+        out[#out + 1] = {
+            id = role.id, name = role.name, rank = role.rank,
+            manual = manual[role.id] == true or jobs ~= nil, grade = mapped,
+            defaultRole = dept.roleBased == true and role.defaultRole == true, jobs = jobs,
+        }
     end
     return out
 end

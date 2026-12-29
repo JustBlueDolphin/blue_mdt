@@ -57,8 +57,8 @@ local function visible(a, envelope)
     return mdt.can(a, 'officers.view', envelope, quiet)
 end
 
--- Resolve employment afresh from player_groups, including offline officers. Manual roles count
--- towards seniority but do not make a civilian an officer. Only return this department's rank.
+-- Resolve employment afresh from player_groups, including offline officers.
+-- A separate grant of MDT access never makes a civilian an employee.
 function policy.members(a, dept, ids)
     local found, err = mdt.members.of({ dept.id }, ids)
     if err then return nil, err end
@@ -82,11 +82,21 @@ function policy.subject(a, dept, cid)
     return people[cid]
 end
 
+-- Named roles determine who has permission to train. Qbox grades determine
+-- whom they can supervise. Keep the original hierarchy for unmigrated desks.
+function policy.canSupervise(a, dept, member)
+    if member.citizenid == a.citizenid then return false end
+    local target = member.memberships[1]
+    if dept.roleBased then return target.grade ~= nil and target.grade < a.grade end
+    return target.rank < a.memberships[dept.id].rank
+end
+
 function policy.summary(member)
     local membership = member.memberships[1]
     return {
         citizenid = member.citizenid, name = member.name, callsign = member.callsign, photo = member.photo,
-        role = membership.role, rank = membership.rank, jobTitle = mdt.members.jobTitle(membership),
+        role = membership.role, rank = membership.rank, grade = membership.grade,
+        jobTitle = mdt.members.jobTitle(membership) or ('Grade ' .. membership.grade),
         active = 0, due = 0, expired = 0, followup = 0,
     }
 end

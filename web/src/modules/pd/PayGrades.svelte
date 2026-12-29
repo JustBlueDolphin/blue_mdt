@@ -31,7 +31,7 @@
     const messages = {
         above_rank: 'This grade is protected. Reload to check the current job and your access.',
         stale: 'The grade changed while you were editing it. Reload and review the current values.',
-        no_permission: 'You need on-duty police command and payroll access for this job.',
+        no_permission: 'Go on duty with this police job. You need Qbox boss authority and payroll permission.',
         pay_failed: 'The change could not be verified. Reload the current grade before trying again.',
         name_taken: 'Another grade now uses this title. Reload to see the current ranks.',
         session_changed: 'Your session changed. Check the current grade before trying again.',

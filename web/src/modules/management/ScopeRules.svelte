@@ -4,11 +4,12 @@
     import { session } from '$lib/session.svelte.js'
     import { confirm } from '$lib/ui.svelte.js'
     import Modal from '$lib/components/Modal.svelte'
+    import Icon from '$lib/components/Icon.svelte'
     import SearchInput from '$lib/components/SearchInput.svelte'
     import { mcall, explain, save } from './api.js'
     import { groups, recordGroups, limitNames } from './matrix.js'
 
-    let { dept, mode, version, report } = $props()
+    let { dept, mode, version, everyoneFilter = '', report } = $props()
     const global = $derived(mode === 'everyone')
     const types = $derived(Object.keys(recordGroups).filter(k => session.modules.includes(recordGroups[k].module)))
     let selectedType = $state(null)
@@ -17,7 +18,7 @@
     const group = $derived(recordGroups[kind])
     const category = $derived(group?.kinds[selectedName] ? selectedName : Object.keys(group?.kinds ?? {})[0])
     let data = $state.raw(null)
-    let query = $state('')
+    let query = $state(untrack(() => everyoneFilter))
     let area = $state('')
     let onlyGranted = $state(false)
     let pending = $state({})
@@ -31,12 +32,13 @@
     const editable = $derived(global ? data?.superadmin : data?.canEditCategories)
     const locked = $derived(!editable || busy || fetching || stale || !!error)
     const rule = $derived(data?.categories?.[kind]?.[category])
-    const roles = $derived((data?.roles ?? []).filter(r => !r.admin))
+    const roles = $derived((data?.roles ?? []).filter(r => !r.admin)
+        .sort((a, b) => Number(!!b.defaultRole) - Number(!!a.defaultRole) || a.name.localeCompare(b.name)))
     const fields = $derived(global ? (data?.permissions ?? []).map(p => ({
         key: p.name, label: p.label || p.name, from: data.everyone?.[p.name] === true,
     })) : [
         { key: 'default', label: 'Department default', from: rule?.default ?? 'edit' },
-        ...roles.map(r => ({ key: 'r' + r.id, label: r.name, from: rule?.roles?.['r' + r.id] ?? '' })),
+        ...roles.map(r => ({ key: 'r' + r.id, label: r.name, base: r.defaultRole, from: rule?.roles?.['r' + r.id] ?? '' })),
     ])
     const changes = $derived(fields.filter(f => Object.hasOwn(pending, f.key)))
     const values = $derived({ ...Object.fromEntries(fields.map(f => [f.key, f.from])), ...pending })
@@ -48,6 +50,8 @@
         .filter(g => g.perms.length) : [])
     const label = value => global ? (value ? 'Granted' : 'No grant') : (limitNames[value] ?? 'Use default')
     const subject = $derived(global ? 'Everyone' : dept.short + ' · ' + group?.name + ' · ' + group?.kinds[category])
+
+    function clearFilters() { query = area = ''; onlyGranted = false }
 
     function edit(f, value) {
         if (locked) return
@@ -137,77 +141,104 @@
         </div>
     {/if}
     {#if global}
-        <div class="bar tools">
-            <SearchInput bind:value={query} placeholder="Search permissions" class="permission-search" />
-            <select aria-label="Permission group" bind:value={area} data-no-draft>
-                <option value="">All groups</option>
-                {#each areas as name}<option value={name}>{name}</option>{/each}
-            </select>
-            <button type="button" aria-pressed={onlyGranted} onclick={() => onlyGranted = !onlyGranted}>Granted only · {granted}</button>
-        </div>
-        <section class="card sheet">
+        <section class="card sheet" aria-busy={fetching} aria-label="Everyone grants">
             <header>
-                <h2>Everyone</h2>
+                <div class="bar">
+                    <h2>Everyone</h2>
+                    <span class="count">{granted} of {fields.length} granted</span>
+                </div>
                 <p>Grants apply to active staff in every department. Role denials and record restrictions still apply.</p>
                 {#if !editable}<p>Only a server administrator can change these grants.</p>{/if}
+                <div class="bar tools">
+                    <SearchInput bind:value={query} placeholder="Search permissions" class="permission-search" />
+                    <select aria-label="Permission group" bind:value={area} data-no-draft>
+                        <option value="">All groups</option>
+                        {#each areas as name}<option value={name}>{name}</option>{/each}
+                    </select>
+                    <button type="button" aria-pressed={onlyGranted} onclick={() => onlyGranted = !onlyGranted}>Granted only</button>
+                    {#if query || area || onlyGranted}
+                        <button type="button" class="reset" onclick={clearFilters}>Clear filters</button>
+                    {/if}
+                </div>
             </header>
-            <div class="scroll">
-                {#each visible as g (g.name)}
-                    <h3>{g.name}</h3>
-                    {#each g.perms as p (p.name)}
-                        <label class="row" class:edited={Object.hasOwn(pending, p.name)}>
-                            <span><strong>{p.label || p.name}</strong><small>{p.description || p.name}</small></span>
-                            <span class="check">
-                                {#if Object.hasOwn(pending, p.name)}<small>Unsaved</small>{/if}
-                                <input type="checkbox" data-no-draft disabled={locked} checked={values[p.name]}
-                                    aria-label={'Grant ' + (p.label || p.name) + ' to everyone'}
-                                    onchange={event => edit({ key: p.name, from: data.everyone?.[p.name] === true }, event.currentTarget.checked)} />
-                            </span>
-                        </label>
+            {#key JSON.stringify([area, query, onlyGranted])}
+                <div class="scroll">
+                    {#each visible as g (g.name)}
+                        <h3>{g.name}<span>{g.perms.length}</span></h3>
+                        <div class="grant-grid">
+                            {#each g.perms as p (p.name)}
+                                <label class="line" class:edited={Object.hasOwn(pending, p.name)}>
+                                    <input type="checkbox" data-no-draft disabled={locked} checked={values[p.name]}
+                                        aria-label={'Grant ' + (p.label || p.name) + ' to everyone'}
+                                        onchange={event => edit({ key: p.name, from: data.everyone?.[p.name] === true }, event.currentTarget.checked)} />
+                                    <span>
+                                        <strong>{p.label || p.name}</strong>
+                                        {#if Object.hasOwn(pending, p.name)}<span class="update">Unsaved</span>{/if}
+                                        <small>{p.description || p.name}</small>
+                                    </span>
+                                </label>
+                            {/each}
+                        </div>
+                    {:else}
+                        <div class="empty">
+                            <p>No permissions match these filters.</p>
+                            <Button size="sm" variant="subtle" onclick={clearFilters}>Reset filters</Button>
+                        </div>
                     {/each}
-                {:else}
-                    <p class="empty">No permissions match these filters.</p>
-                {/each}
-            </div>
+                </div>
+            {/key}
         </section>
     {:else}
-        <div class="bar tools" role="group" aria-label="Record type">
-            {#each types as type}
-                <button type="button" aria-pressed={kind === type} disabled={busy} onclick={() => choose(type)}>{recordGroups[type].name}</button>
-            {/each}
-        </div>
         <div class="layout">
-            <nav class="card scroll" aria-label={group.name + ' categories'}>
-                {#each Object.entries(group.kinds) as [name, title]}
-                    {@const saved = data.categories?.[kind]?.[name]}
-                    <button type="button" aria-pressed={category === name} disabled={busy} onclick={() => choose(kind, name)}>
-                        <span>{title}</span>
-                        {#if saved}<small>{limitNames[saved.default]}{Object.keys(saved.roles ?? {}).length ? ' · exceptions' : ''}</small>{/if}
-                    </button>
-                {/each}
-            </nav>
-            <section class="card sheet">
+            <section class="card categories" aria-label="Category settings">
+                <div class="types" role="group" aria-label="Record type">
+                    {#each types as type}
+                        <button type="button" aria-pressed={kind === type} disabled={busy} onclick={() => choose(type)}>{recordGroups[type].name}</button>
+                    {/each}
+                </div>
+                <select aria-label="Record category" class="category-picker" value={category} data-no-draft disabled={busy}
+                    onchange={event => { const next = event.currentTarget.value; event.currentTarget.value = category; choose(kind, next) }}>
+                    {#each Object.entries(group.kinds) as [name, title]}
+                        {@const saved = data.categories?.[kind]?.[name]}
+                        <option value={name}>{title} · {limitNames[saved?.default ?? 'edit']}{Object.keys(saved?.roles ?? {}).length ? ' · exceptions' : ''}</option>
+                    {/each}
+                </select>
+                <nav class="scroll" aria-label={group.name + ' categories'}>
+                    {#each Object.entries(group.kinds) as [name, title]}
+                        {@const saved = data.categories?.[kind]?.[name]}
+                        <button type="button" aria-pressed={category === name} disabled={busy} onclick={() => choose(kind, name)}>
+                            <span>{title}<small>{limitNames[saved?.default ?? 'edit']}{Object.keys(saved?.roles ?? {}).length ? ' · exceptions' : ''}</small></span>
+                            {#if category === name}<Icon name="check" size={17} />{/if}
+                        </button>
+                    {/each}
+                </nav>
+            </section>
+            <section class="card sheet" aria-busy={fetching} aria-label="Category access">
                 <header>
                     <h2>{group.name} · {group.kinds[category]}</h2>
-                    <p>Limits apply to records owned by {dept.short}, including shared records. Role permissions and seals still apply.</p>
-                    {#if !editable}<p>Only department administrators with permission to manage access can edit these limits.</p>{/if}
+                    <p>These limits apply to records owned by {dept.short}, including shared records. Role permissions and seals still apply.</p>
+                    {#if !editable}<p>Only department administrators who can manage access can edit these limits.</p>{/if}
                 </header>
-                <div class="scroll">
-                    {#each fields as f, index (f.key)}
-                        {#if index === 1}<h3>Role exceptions</h3>{/if}
-                        <label class="row" class:edited={Object.hasOwn(pending, f.key)}>
-                            <span><strong>{f.label}</strong>
-                                {#if index === 0}<small>Applies when no role has an exception.</small>
-                                {:else if Object.hasOwn(pending, f.key)}<small>{f.from ? 'Previously ' + label(f.from) : 'Previously used the default'}</small>{/if}
-                            </span>
-                            <select aria-label={f.label} value={values[f.key]} data-no-draft disabled={locked} onchange={event => edit(f, event.currentTarget.value)}>
-                                {#if index}<option value="">Use default · {limitNames[values.default]}</option>{/if}
-                                {#each Object.entries(limitNames) as [value, name]}<option {value}>{name}</option>{/each}
-                            </select>
-                        </label>
-                    {/each}
-                    <p class="note">The most restrictive assigned exception wins. Department administrators retain access.</p>
-                </div>
+                {#key kind + '.' + category}
+                    <div class="scroll">
+                        {#each fields as f, index (f.key)}
+                            {#if index === 1}<h3>Role exceptions<span>{roles.length}</span></h3>{/if}
+                            <label class="line category" class:edited={Object.hasOwn(pending, f.key)}>
+                                <span>
+                                    <strong>{f.label}</strong>
+                                    {#if f.base}<span class="base">Automatic base role</span>{/if}
+                                    {#if index === 0}<small>Applies when no role has an exception.</small>{/if}
+                                    {#if Object.hasOwn(pending, f.key)}<small class="update">Unsaved · Previously {label(f.from)}</small>{/if}
+                                </span>
+                                <select aria-label={f.label} value={values[f.key]} data-no-draft disabled={locked} onchange={event => edit(f, event.currentTarget.value)}>
+                                    {#if index}<option value="">Use default · {limitNames[values.default]}</option>{/if}
+                                    {#each Object.entries(limitNames) as [value, name]}<option {value}>{name}</option>{/each}
+                                </select>
+                            </label>
+                        {/each}
+                        <p class="note">The most restrictive assigned exception wins. Department administrators retain access.</p>
+                    </div>
+                {/key}
             </section>
         </div>
     {/if}
@@ -227,8 +258,8 @@
             </p>
             {#if failure}<p class="text-sm text-danger" role="alert">{failure}</p>{/if}
             {#each changes as f (f.key)}
-                <div class="row">
-                    <span><strong>{f.label}</strong>{#if global}<small>{f.key}</small>{/if}</span>
+                <div class="line delta">
+                    <span><strong>{f.label}</strong>{#if global}<small>{f.key}</small>{:else if f.base}<small>Automatic base role</small>{/if}</span>
                     <span>{label(f.from)} → {label(values[f.key])}</span>
                 </div>
             {/each}
@@ -241,41 +272,80 @@
 {/if}
 
 <style>
-    .bar, .row, .check { display: flex; align-items: center; gap: 8px 12px; }
+    .bar, .line, .types, nav button, h3 { display: flex; align-items: center; gap: 8px 12px; }
     .bar { flex-wrap: wrap; }
     .bar > span:first-child { flex: 1 1 180px; }
-    .alert { font-size: 14px; }
-    .tools :global(.permission-search) { flex: 1; min-width: 165px; max-width: 420px; }
-    button, select { border-radius: var(--radius-sm); background: var(--card); font-size: 14px; }
-    button { text-align: left; color: var(--text-muted); padding: 8px 13px; font-weight: 500; }
-    button:hover { background: var(--card-hover); color: var(--text); }
+    .alert { font-size: 14px; color: var(--tone-amber); }
+    .tools { margin-top: 12px; gap: 8px; }
+    .tools :global(.permission-search) { min-width: min(180px, 100%); flex: 1 1 220px; max-width: 440px; }
+    button { border-radius: var(--radius-sm); text-align: left; color: var(--text-muted); font-size: 13px; font-weight: 600; }
+    button:hover:not(:disabled) { background: var(--card-hover); color: var(--text); }
     button[aria-pressed="true"] { background: var(--chosen); color: var(--text); }
-    select { height: 36px; max-width: 100%; padding: 0 9px; }
-    .layout { display: grid; grid-template-columns: minmax(196px, 22%) minmax(0,1fr); gap: 14px; grid-template-rows: minmax(0,1fr); }
+    select, .tools button { height: 36px; max-width: 100%; padding: 0 10px; font-size: 13px; }
+    .tools button:not(.reset) { box-shadow: inset 0 0 0 1px var(--line); }
+    .layout {
+        display: grid; min-width: 0; grid-template-columns: clamp(268px, 24%, 350px) minmax(0, 1fr);
+        gap: 14px; grid-template-rows: minmax(0, 1fr);
+    }
     .sheet, .layout, .scroll { min-height: 0; flex: 1; }
-    .sheet { overflow: hidden; }
+    .sheet, .categories { overflow: hidden; }
+    .sheet { container: sheet / inline-size; }
     .scroll { overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
-    nav { padding: 6px; gap: 2px; }
-    nav button { flex: none; min-height: 42px; }
-    header, .note, .empty { padding: 13px 18px; }
+    .types {
+        flex-wrap: wrap; gap: 2px; padding: 3px; margin: 12px;
+        background: var(--well); border-radius: var(--radius);
+    }
+    .types button { flex: 1 0 auto; min-height: 30px; padding: 4px 7px; text-align: center; }
+    .category-picker { display: none; }
+    nav { display: flex; flex-direction: column; gap: 6px; padding: 0 4px 12px 12px; }
+    nav button {
+        flex: none; justify-content: space-between; min-height: 42px; padding: 11px 13px;
+        font-size: 14px; color: var(--text); background: var(--well);
+    }
+    nav button[aria-pressed="true"] {
+        box-shadow: inset 3px 0 var(--accent);
+        background: color-mix(in srgb, var(--accent) 12%, var(--well));
+    }
+    nav button :global(svg) { flex: none; color: var(--accent); }
+    header, .note, .empty { padding: 14px 16px; }
     header { border-bottom: 1px solid var(--line); }
-    h2 { font-size: 16px; font-weight: 600; }
-    h3 { padding: 10px 18px; font-size: 13px; font-weight: 600; background: var(--well); color: var(--text-muted); }
-    p, small { display: block; font-size: 13px; color: var(--text-muted); margin-top: 3px; }
-    .row { justify-content: space-between; font-size: 14px; padding: 11px 18px; overflow-wrap: anywhere; }
-    .row + .row { border-top: 1px solid var(--line); }
-    label.row:hover { background: var(--card-hover); }
-    .row strong { font-weight: 500; }
-    .row.edited { background: var(--chosen); }
-    .row select { flex: 0 0 auto; width: 224px; background: var(--well); }
-    input { width: 18px; height: 18px; }
-    footer { padding: 0 2px; }
-    :global(.narrow) .layout { display: flex; flex-direction: column; gap: 8px; flex: auto; }
-    :global(.narrow) nav.scroll { flex: none; flex-direction: row; overflow-x: auto; scrollbar-gutter: auto; }
-    :global(.narrow) .sheet { flex: auto; min-height: 235px; }
-    :global(.narrow) .row { flex-wrap: wrap; padding: 9px 12px; }
-    :global(.narrow) .row select { width: 100%; }
-    :global(.narrow) .row > span:first-child { flex: 1; }
-    :global(.narrow) .tools { gap: 5px; }
-    :global(.narrow) .tools button { padding: 7px 9px; }
+    h2 { font-size: 18px; font-weight: 600; }
+    h3 {
+        position: sticky; top: 0; z-index: 1; padding: 10px 16px;
+        font-size: 14px; font-weight: 600; background: var(--well);
+    }
+    p, small, .count, h3 span { font-size: 13px; font-weight: 400; color: var(--text-muted); line-height: 1.4; }
+    p, small { display: block; margin-top: 3px; }
+    .count { margin-left: auto; }
+    .line { min-width: 0; padding: 10px 16px; border-top: 1px solid var(--line); font-size: 14px; overflow-wrap: anywhere; }
+    .line > span:first-child { flex: 1; }
+    label.line:hover, label.line:focus-within { background: var(--card-hover); }
+    .line strong { font-weight: 600; }
+    .line.edited { box-shadow: inset 3px 0 var(--tone-amber); }
+    .base, .update { font-size: 13px; color: var(--tone-amber); }
+    span.base, span.update { margin-left: 8px; }
+    .line select { flex: 0 0 auto; width: 224px; }
+    .grant-grid { display: grid; grid-template-columns: minmax(0, 1fr); }
+    input { flex: none; width: 18px; height: 18px; accent-color: var(--accent); }
+    .delta { flex-wrap: wrap; }
+    .empty { text-align: center; }
+    footer { border-top: 1px solid var(--line); padding-top: 10px; }
+    @container sheet (min-width: 924px) {
+        .grant-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .grant-grid .line:nth-child(even) { border-left: 1px solid var(--line); }
+    }
+    @container sheet (max-width: 440px) {
+        .category { flex-direction: column; align-items: stretch; gap: 6px; }
+        .line select { width: 100%; }
+    }
+    :global(.narrow) .layout { display: flex; flex-direction: column; gap: 8px; min-height: 352px; }
+    :global(.narrow) .sheet { min-height: 250px; }
+    :global(.narrow) .types { margin: 8px; }
+    :global(.narrow) nav.scroll { display: none; }
+    :global(.narrow) .category-picker { display: block; min-width: 0; margin: 0 8px 8px; }
+    :global(.narrow) .line { padding: 9px 12px; }
+    :global(.narrow) .tools { gap: 6px; }
+    :global(.narrow) .tools button { padding: 4px 8px; }
+    :global(.narrow) footer { padding-top: 6px; gap: 6px; }
+    :global(.narrow) footer.bar > span:first-child { flex-basis: 100px; }
 </style>

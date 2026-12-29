@@ -17,15 +17,15 @@ If a colleague changes the admission or your access while a form is open, use **
 
 Ordinary clinicians need a current, on-duty Qbox job mapped to the active primary department of type `ems`, including departments with custom job names. A manual membership alone cannot establish service. Medical checks the acting department’s grants, the person record and the patient file. The existing MDT superadmin override remains available.
 
-| Permission | Default EMS minimum grade | Allows |
-| --- | ---: | --- |
-| `medical.search` and `medical.view` | 0 | Open Medical and read accessible files |
-| `medical.create` | 0 | Start a file on first open |
-| `medical.icu` | 0 | View ICU status, history and current lists |
-| `medical.icu_admit` | 1 | Admit a patient with no active stay |
-| `medical.icu_stepdown` | 2 | End an active ICU stay |
+| Permission | Initial EMS role | Allows |
+| --- | --- | --- |
+| `medical.search` and `medical.view` | Department base | Open Medical and read accessible files |
+| `medical.create` | Department base | Start a file on first open |
+| `medical.icu` | Department base | View ICU status, history and current lists |
+| `medical.icu_admit` | Supervisor | Admit a patient with no active stay |
+| `medical.icu_stepdown` | Supervisor | End an active ICU stay |
 
-Both decisions require ICU viewing rights and write access to that file. Explicit denials and protected records still apply. Review existing custom grades in Management when enabling the module. An on-duty police or DOJ job can use separately authorised released warnings and open-case disclosures. Disclosure controls require Records and access to the case. ICU decisions, reasons and their history counts are excluded from those responses. The Dashboard never requests ICU reasons.
+Both decisions require ICU viewing rights and write access to that file. Explicit denials and protected records still apply. These defaults apply to fresh departments. Check direct role grants under **Department → Permissions** when enabling the module. An on-duty police or DOJ job can use separately authorised released warnings and open-case disclosures. Disclosure controls require Records and access to the case. ICU decisions, reasons and their history counts are excluded from those responses. The Dashboard never requests ICU reasons.
 
 ## Storage and checks
 

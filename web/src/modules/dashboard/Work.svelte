@@ -26,13 +26,9 @@
     let loaded = $state(false)
     const visible = $derived(router.active === tab.key)
     const route = type => getPage(type === 'icu' ? 'medical' : recordType(type)?.route?.page)
-    // Keep the taller photo list beside the officer's work without pushing reports out of view.
+    // Keep the department's queues together, even when no open warrants are visible.
     const openGroup = $derived(groups.find(g => g.type === 'warrant' && g.label === 'Open warrants'))
-    const columns = $derived.by(() => {
-        if (openGroup) return [groups.filter(g => g !== openGroup), [openGroup, ...links]]
-        const all = [...groups, ...links]
-        return [0, 1].map(side => all.filter((_, i) => i % 2 === side))
-    })
+    const columns = $derived([groups.filter(g => g !== openGroup), openGroup ? [openGroup, ...links] : links])
 
     // Personal reminders have a separate audience from shared work. Never fetch another officer's notes here.
     $effect(() => {
@@ -71,6 +67,7 @@
     $effect(() => {
         const generation = session.generation
         groups = []
+        error = ''
         loaded = false
         if (!visible) return
         let request = 0
@@ -83,7 +80,7 @@
                 error = ''
                 loaded = true
             } catch (err) {
-                if (id === request) { groups = []; error = errorText(err) }
+                if (id === request) { groups = []; loaded = false; error = errorText(err) }
             }
         }
         load()
@@ -125,7 +122,7 @@
 
 {#each columns as column, side (side)}
     {#if side === 0 || column.length}
-    <div class:wide={side === 0 && !columns[1].length}>
+    <div class:queue-primary={side === 0} class:queue-other={side === 1} class:wide={side === 0 && !columns[1].length}>
         {#if side === 0 && error}<p class="text-sm text-danger">Your open work could not be loaded. {error}</p>{/if}
         {#if side === 0 && visible && getPage('notices')}<NoticeSummary />{/if}
         {#if side === 0 && reminders.length && training}
@@ -146,16 +143,16 @@
         {/if}
         {#each column as group (group.label)}
             {@const openWarrants = group === openGroup}
-            <Card title={group.label} count={openWarrants ? null : group.items.length}>
+            <Card class={openWarrants ? 'wanted-list' : ''} title={group.label} count={openWarrants ? null : group.items.length}>
                 {#snippet actions()}
                     {#if openWarrants && getPage('people-warrants')}
-                        <button class="text-sm font-semibold text-muted hover:text-text" onclick={() => open('people-warrants')}>View all</button>
+                        <button class="text-sm font-semibold text-muted hover:text-text" onclick={() => open('people-warrants', { open: true })}>View all</button>
                     {:else if group.type === 'icu'}
                         <button class="text-sm font-semibold text-muted hover:text-text" onclick={() => open('medical', { view: 'icu' })}>View all</button>
                     {/if}
                 {/snippet}
                 {#each group.items as item}
-                    <button class="row" onclick={() => visit(group, item)}>
+                    <button class="row" class:warrant-row={group.type === 'warrant'} onclick={() => visit(group, item)}>
                         {#if group.type === 'warrant'}
                             {@const person = item.warrant}
                             <Avatar src={person?.photo} name={person?.name ?? ''} size={openWarrants ? 64 : 48} />

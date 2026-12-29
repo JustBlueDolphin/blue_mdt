@@ -5,13 +5,13 @@
     // `types` limits the record types (leave out for every '@' and '#' type).
     import { session } from '../session.svelte.js'
     import { call } from '../api.js'
-    import Field from './Field.svelte'
     import Icon from './Icon.svelte'
     import RefChip from './RefChip.svelte'
 
     let { value = $bindable(null), types = null, multiple = false, label = null, placeholder = 'Search', disabled = false, onchange = null } = $props()
 
     let query = $state('')
+    const id = $props.id()
     let results = $state([])
     let index = $state(0)
     let focused = $state(false)
@@ -75,7 +75,14 @@
     }
 </script>
 
-<Field {label}>
+<div class="flex min-w-0 flex-col gap-1.5">
+    {#if label}
+        {#if !disabled && (multiple || picked.length === 0)}
+            <label class="label" for={id}>{label}</label>
+        {:else}
+            <span class="label">{label}</span>
+        {/if}
+    {/if}
     <div data-no-draft class="pick relative flex min-h-9 flex-wrap items-center gap-1.5 px-2 py-1.5" class:still={disabled}>
         {#each picked as item (keyOf(item))}
             <span class="inline-flex items-center gap-0.5">
@@ -87,6 +94,8 @@
         {/each}
         {#if !disabled && (multiple || picked.length === 0)}
             <input
+                {id}
+                aria-label={label || placeholder}
                 class="h-6 min-w-24 flex-1 px-1 text-sm"
                 {placeholder}
                 bind:value={query}
@@ -107,7 +116,7 @@
             </div>
         {/if}
     </div>
-</Field>
+</div>
 
 <style>
     .pick {

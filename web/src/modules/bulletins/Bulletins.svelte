@@ -1,5 +1,6 @@
 <script>
-    import { Button, Toggle } from '$kit'
+    import { Button } from '$kit'
+    import Toggle from '$lib/components/Toggle.svelte'
     import { call, onPush } from '$lib/api.js'
     import { ago, date } from '$lib/format.js'
     import { throttledReload } from '$lib/reload.js'

@@ -45,7 +45,7 @@
     }, load, fail)
     const form = $derived(details.state.form)
     let request = 0
-    async function load() {
+    async function load(checkPhoto = false) {
         const ticket = ++request
         try {
             const next = await call('records.evidence.get', { id: params.id })
@@ -54,7 +54,9 @@
             item = next
             error = null
             setTitle(tab.key, next.title, `#${next.number} - Evidence`)
+            return next
         } catch (err) {
+            if (checkPhoto === true) throw err
             if (ticket === request) error = errorText(err)
         }
     }
@@ -65,7 +67,16 @@
     })
     $effect(() => watchRecords('evidence', load, () => params.id))
 
-    const run = (name, data) => call(name, { id: item.id, ...data }).then(load).catch(fail)
+    async function run(name, data) {
+        try {
+            if (await call(name, { id: item.id, ...data }) === false) return false
+            await load()
+            return true
+        } catch (err) {
+            fail(err)
+            return false
+        }
+    }
     const link = (type, record, linked = true) => run('records.evidence.link', { type, recordId: record.id, linked })
 
     async function remove() {
@@ -141,6 +152,7 @@
 
                 <Card title="Photos" count={item.photos.length}>
                     <Gallery items={item.photos} purpose="evidence.photo" canEdit={item.can.edit}
+                        refresh={async () => (await load(true))?.photos}
                         onadd={(url) => run('records.evidence.addPhoto', { url })} onremove={(p) => run('records.evidence.removePhoto', { photo: p.id })} />
                 </Card>
             </div>

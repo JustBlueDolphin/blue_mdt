@@ -31,7 +31,7 @@
     })
 </script>
 
-<Card title="Time line" count={events?.length ?? null}>
+<Card title="Timeline" count={events?.length ?? null}>
     {#if error}<p class="text-sm text-danger">{error}</p>
     {:else if !events}<p class="text-sm text-dim">Loading…</p>
     {:else}

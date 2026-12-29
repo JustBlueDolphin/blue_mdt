@@ -1,7 +1,8 @@
 <script>
     // Evidence lockers of the departments where the viewer holds evidence.lockers. Retired lockers stay in the
     // custody history but take no new evidence.
-    import { Button, Toggle } from '$kit'
+    import { Button } from '$kit'
+    import Toggle from '$lib/components/Toggle.svelte'
     import { call, errorText } from '$lib/api.js'
     import { department } from '$lib/session.svelte.js'
     import { toast } from '$lib/ui.svelte.js'

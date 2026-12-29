@@ -1,5 +1,5 @@
 <script>
-    // The tablet: the bar on top, the tabs, the open pages, the menu and the rail of tools at the right.
+    // One header owns navigation, search and tools. Pages keep their own tab state.
     import { tick } from 'svelte'
     import { getPage, navSections } from '../registry.js'
     import { activate, close, cycle, dock, moveTab, navigate, open, pin, reading, router, tabRange } from '../router.svelte.js'
@@ -10,8 +10,9 @@
     import { status } from '../format.js'
     import AccessEditor from './AccessEditor.svelte'
     import { website } from '../browser.js'
+    import { appearance, paint } from '../appearance.svelte.js'
+    import Appearance from './Appearance.svelte'
     import WebAccess from './WebAccess.svelte'
-    import QuickStatus from './QuickStatus.svelte'
     import Shortcuts from './Shortcuts.svelte'
     import DraftNotice from './DraftNotice.svelte'
     import LazyPage from './LazyPage.svelte'
@@ -29,7 +30,53 @@
     const activePage = $derived(current?.page)
     const staff = $derived(session.mode === 'mdt')
     let windowWidth = $state(window.innerWidth)
-    const narrow = $derived(website ? windowWidth < 940 : staff && router.dock)
+    const narrow = $derived(windowWidth < 880 || staff && router.dock)
+    let toolsOpen = $state(false)
+    let toolButton, toolMenu = $state()
+    let searchHost = $state(), searchButton = $state()
+    let customising = $state(false)
+    $effect(() => {
+        session.generation
+        paint(appearance.tone, appearance.colour)
+    })
+    const icons = {dashboard:'home', 'people-warrants':'gavel', 'permissions':'lock'}
+    async function toggleTools(last = false) {
+        if (toolsOpen) {
+            toolsOpen = false
+            toolButton?.focus({ preventScroll: true })
+            return
+        }
+        menu = ui.palette = false
+        toolsOpen = true
+        await tick()
+        const controls = toolMenu?.querySelectorAll('button:enabled, select:enabled')
+        controls?.[last ? controls.length - 1 : 0]?.focus()
+    }
+
+    function moveInTools(event) {
+        if (event.altKey || event.ctrlKey || event.metaKey || event.target?.matches?.('select')) return false
+        const key = event.key
+        if (event.target === toolButton && !toolsOpen && (key === 'ArrowDown' || key === 'ArrowUp')) {
+            event.preventDefault()
+            toggleTools(key === 'ArrowUp')
+            return true
+        }
+        if (!toolsOpen || !toolMenu || !['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(key)) return false
+        const controls = [...toolMenu.querySelectorAll('button:enabled, select:enabled')]
+        const index = controls.indexOf(event.target)
+        if (index < 0) return false
+        const next = key === 'Home' ? 0 : key === 'End' ? controls.length - 1
+            : (index + (key === 'ArrowDown' ? 1 : -1) + controls.length) % controls.length
+        event.preventDefault()
+        controls[next].focus()
+        return true
+    }
+
+    function chooseTool(action) {
+        toolsOpen = false
+        toolButton?.focus({ preventScroll: true })
+        action()
+    }
     const record = $derived(staff ? current?.tools : null)
 
     const sectionIcons = { Records: 'folder', People: 'users', Department: 'badge' }
@@ -38,7 +85,6 @@
     let menuRoot, menuButton
     let dropdown = $state()
     let help = $state(false)
-    let quick = $state(false)
     let pairing = $state(false)
     let tool = $state(null)
 
@@ -51,6 +97,7 @@
     function grab(event, tab, index) {
         if (event.button !== 0 || !event.isPrimary || cancelDrag || ui.dialogs) return
         suppressClick = false
+        if (windowWidth <= 570 && event.pointerType === 'touch') return
         const range = tabRange(tab)
         if (range[0] === range[1]) return
         cancelDrag = dragTab(event, strip, index, range, preview => drag = preview, (to, moved) => {
@@ -80,7 +127,7 @@
         router.active
         current?.pinned
         stripWidth
-        strip?.querySelector('.tab.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+        strip?.querySelector('.tab.on')?.scrollIntoView({ block: 'nearest', inline: windowWidth<570?'center':'nearest' })
     })
 
     function scrollTabs(event) {
@@ -95,6 +142,8 @@
         router.active
         menu = false
         tool = null
+        ui.palette = false
+        toolsOpen = false
     })
 
     function dismissMenu() {
@@ -102,12 +151,27 @@
         menuButton.focus({ preventScroll: true })
     }
 
+    async function dismissSearch() {
+        ui.palette = false
+        await tick()
+        if (!ui.dialogs && document.activeElement === document.body) searchButton?.focus({ preventScroll: true })
+    }
+
+    function search() {
+        menu = toolsOpen = false
+        ui.palette = true
+        searchHost?.querySelector('input')?.focus()
+    }
+
     function outsideMenu(event) {
+        if (ui.palette && !event.composedPath().includes(searchHost)) ui.palette = false
         if (menu && !event.composedPath().includes(menuRoot)) menu = false
+        if (toolsOpen && !toolMenu?.contains(event.target) && !toolButton?.contains(event.target)) toolsOpen=false
     }
 
     async function toggleMenu(keyboard) {
         if (menu) return dismissMenu()
+        ui.palette = toolsOpen = false
         expanded = getPage(activePage)?.nav?.section ?? null
         menu = true
         if (keyboard) {
@@ -188,24 +252,25 @@
         if (key === 'escape') {
             event.preventDefault()
             if (event.repeat) return
-            if (menu) dismissMenu()
+            if (ui.palette) dismissSearch()
+            else if (toolsOpen) { toolsOpen = false; toolButton?.focus() }
+            else if (menu) dismissMenu()
             else if (!website) onexit()
             return
         }
-        if (moveInMenu(event)) return
-        if (editing) return
-        if (ctrl && key === 'k' && staff) ui.palette = true
+        if (moveInMenu(event) || moveInTools(event)) return
+        if (ctrl && key === 'k' && staff) search()
+        else if (editing || ui.palette) return
         else if (ctrl && key === 'w') close()
         else if (ctrl && key === 'tab') cycle(event.shiftKey ? -1 : 1)
         else if (event.altKey && key === 'p' && staff) pin()
-        else if (event.altKey && key === 's' && staff) quick = true
         else if (ctrl || event.altKey || event.repeat) return
         else if (key === '?') help = true
         else if (key === 'm') toggleMenu(true)
         else if (key === 'n' && newAction(activePage)) startNew(newAction(activePage))
         else if (key === '/' || key === 'f6') {
             const page = document.querySelector('[data-mdt-page]:not(.hidden)')
-            const selector = key === '/' ? '.search input' : 'button:not(:disabled), input, select, textarea, [tabindex="0"]'
+            const selector = key === '/' ? '.search input,.dir-input' : 'button:not(:disabled), input, select, textarea, [tabindex="0"]'
             page?.querySelector(selector)?.focus()
         } else return
         event.preventDefault()
@@ -222,133 +287,150 @@
 {/snippet}
 
 <div class="fixed inset-0 grid grid-cols-1 grid-rows-1 place-items-center">
-    <div class="tablet" class:narrow class:website>
-        <header class="bar">
-            <div class="flex-none" bind:this={menuRoot}>
-                <button class="menu-button" class:on={menu} aria-label="Menu" title="All pages (M)" aria-expanded={menu}
-                    bind:this={menuButton} onclick={(event) => toggleMenu(event.detail === 0)}>
-                    <Icon name={menu ? 'x' : 'menu'} size={24} stroke={2.2} />
-                </button>
-                {#if menu}
-                    <nav class="menu bg-window p-2" aria-label="All pages" bind:this={dropdown}>
-                        {#each sections as group (group.section)}
-                            {#if group.pages.length === 1}
-                                {@render destination(group.pages[0])}
+    <div class="tablet watch" class:narrow class:website class:docked={staff && router.dock && windowWidth >= 880}>
+
+        <div class="desk-frame">
+            <header class="bar">
+                {#if !narrow}
+                    <div class="mast-name" title={primary?.name ?? 'Public Safety'}>
+                        {#if primary?.logo}
+                            <img src={primary.logo} alt="" />
+                        {:else}
+                            <Icon name="signal" size={29} />
+                        {/if}
+                        <span>Public Safety</span>
+                    </div>
+                {/if}
+                <div class="menu-host" bind:this={menuRoot}>
+                    <button class="menu-button" class:on={menu} aria-label="Menu" title="All pages (M)" aria-expanded={menu}
+                        bind:this={menuButton} onclick={(event) => toggleMenu(event.detail === 0)}>
+                        <Icon name={menu ? 'x' : 'menu'} size={22} stroke={2} />
+                    </button>
+                    {#if menu}
+                        <nav class="menu bg-window p-2" aria-label="All pages" bind:this={dropdown}>
+                            {#each sections as group (group.section)}
+                                {#if group.pages.length === 1}
+                                    {@render destination(group.pages[0])}
+                                {:else}
+                                    {@const shown = expanded === group.section}
+                                    <div class="branch">
+                                        <button aria-expanded={shown} onclick={() => (expanded = shown ? null : group.section)}>
+                                            <Icon name={sectionIcons[group.section] ?? group.pages[0].icon} size={18} />
+                                            {group.section}
+                                            <Icon name={shown ? 'down' : 'right'} size={16} class="ml-auto" />
+                                        </button>
+                                        {#if shown}
+                                            <div class="children">
+                                                {#each group.pages as page (page.id)}
+                                                    {@render destination(page)}
+                                                {/each}
+                                            </div>
+                                        {/if}
+                                    </div>
+                                {/if}
                             {:else}
-                                {@const shown = expanded === group.section}
-                                <div class="branch">
-                                    <button aria-expanded={shown} onclick={() => (expanded = shown ? null : group.section)}>
-                                        <Icon name={sectionIcons[group.section] ?? group.pages[0].icon} size={18} />
-                                        {group.section}
-                                        <Icon name={shown ? 'down' : 'right'} size={16} class="ml-auto" />
-                                    </button>
-                                    {#if shown}
-                                        <div class="children">
-                                            {#each group.pages as page (page.id)}
-                                                {@render destination(page)}
-                                            {/each}
-                                        </div>
-                                    {/if}
-                                </div>
-                            {/if}
-                        {:else}
-                            <p class="p-3 text-sm text-muted">No pages are available to you.</p>
-                        {/each}
-                    </nav>
-                {/if}
-            </div>
-            {#if staff}
-                <button class="find" aria-label="Search" title="Search (Ctrl+K)" onclick={() => (ui.palette = true)}>
-                    <span>Search everything…</span><Icon name="search" size={17} />
-                </button>
-                <button class="who" aria-label="Quick status and callsign" title="My status and callsign (Alt+S)" onclick={() => (quick = true)}>
-                    <span class="name"><i style="background: var(--tone-{status(session.me?.status).tone})"></i>{session.me?.name}</span>
-                    <span class="rank">{session.me?.rank ?? primary?.short ?? 'Off duty'}{session.me?.callsign ? ` (${session.me.callsign})` : ''}</span>
-                </button>
-            {:else}
-                <div class="who">
-                    <span class="name">San Andreas</span>
-                    <span class="rank">Public records</span>
-                </div>
-            {/if}
-            <span class="crest" title={primary?.name ?? 'San Andreas'}>
-                {#if primary?.logo}<img src={primary.logo} alt="" />
-                {:else}<span style="background: {primary?.colour ?? 'var(--accent)'}"><Icon name="shield" size={24} /></span>{/if}
-            </span>
-        </header>
-
-        <div class="tab-strip">
-            {#if overflowing}
-                <button class="small" aria-label="Previous tab" title="Previous tab (Ctrl+Shift+Tab)" onclick={() => cycle(-1)}><Icon name="left" size={16} /></button>
-            {/if}
-            <div class="tabs" bind:this={strip} bind:clientWidth={stripWidth} onwheel={scrollTabs} class:dragging={!!drag}
-                style:--slot-left={drag && `${drag.left}px`} style:--slot-width={drag && `${drag.width}px`}>
-                {#each router.tabs as tab, i (tab.key)}
-                    {@const page = getPage(tab.page)}
-                    <div class="tab" class:on={tab.key === router.active} class:held={drag?.from === i}
-                        class:left={drag && drag.from < i && i <= drag.to} class:right={drag && drag.from > i && i >= drag.to}
-                        style:transform={drag?.from === i ? `translateX(${drag.offset}px)` : null}>
-                        <button class="open" title={tab.sub ? `${tab.title}\n${tab.sub}` : tab.title}
-                            onpointerdown={event => grab(event, tab, i)}
-                            onclick={event => { if (!suppressClick || !event.detail) activate(tab.key) }}>
-                            <Icon name={page?.icon ?? 'lock'} size={16} />
-                            <span class="words">
-                                <span class="title">{page ? tab.title : 'No access'}</span>
-                                {#if page && tab.sub}<span class="sub">{tab.sub}</span>{/if}
-                            </span>
-                        </button>
-                        {#if staff && (tab.pinned || tab.key === router.active)}
-                            <button class="small" class:pinned={tab.pinned} aria-label={tab.pinned ? 'Unpin tab' : 'Pin tab'} title={tab.pinned ? 'Unpin tab' : 'Pin tab'} onclick={() => pin(tab.key)}><Icon name="pin" size={13} /></button>
-                        {/if}
-                        {#if !tab.pinned}<button class="small shut" aria-label="Close tab" title="Close tab" onclick={() => close(tab.key)}><Icon name="x" size={13} /></button>{/if}
-                    </div>
-                {/each}
-            </div>
-            {#if overflowing}
-                <button class="small" aria-label="Next tab" title="Next tab (Ctrl+Tab)" onclick={() => cycle(1)}><Icon name="right" size={16} /></button>
-            {/if}
-        </div>
-
-        <div class="body">
-            <div class="relative min-h-0 min-w-0 flex-1">
-                {#each [...router.tabs, ...router.lists] as tab (tab.key)}
-                    {@const page = getPage(tab.page)}
-                    <div data-mdt-page={tab.page} class="absolute inset-0 flex flex-col overflow-hidden" class:hidden={tab.key !== router.active}>
-                        {#if page}
-                            <DraftNotice scope={tab.key} />
-                            <LazyPage load={page.load} params={tab.params} {tab} />
-                        {:else}
-                            <p class="p-6 text-sm text-dim">This page is not available.</p>
-                        {/if}
-                    </div>
-                {/each}
-            </div>
-
-            <aside class="rail">
-                {#if staff}<Notifications />{/if}
-                {#if record}
-                    {#if record.history}<button class="top-button" aria-label="History" title="History: who changed what" onclick={() => (tool = 'history')}><Icon name="history" size={20} /></button>{/if}
-                    {#if record.access}<button class="top-button" aria-label="Access" title="Access: who can see this" onclick={() => (tool = 'access')}><Icon name="eye" size={20} /></button>{/if}
-                {/if}
-                <span class="flex-1"></span>
-                {#if staff}
-                    <button class="top-button" aria-label="Text size: {router.reading}" title="Text size: {router.reading}. Click for {nextSize.toLowerCase()}." onclick={() => reading(nextSize)}><Icon name="text" size={20} /></button>
-                    {#if !website}<button class="top-button" aria-label={narrow ? 'Full view' : 'Dock right'} title={narrow ? 'Full view' : 'Dock right'} aria-pressed={narrow} onclick={dock}><Icon name="dock" size={20} /></button>{/if}
-                    {#if session.browser && !website}
-                        <button class="top-button" aria-label="Browser access" title="Browser access" onclick={() => (pairing = true)}>
-                            <Icon name="link" size={20} />
-                        </button>
+                                <p class="p-3 text-sm text-muted">No pages are available to you.</p>
+                            {/each}
+                        </nav>
                     {/if}
+                </div>
+                {#if staff}
+                    <div class="find-host" bind:this={searchHost}>
+                        {#if ui.palette}
+                            <Palette onclose={dismissSearch} />
+                        {:else}
+                            <button type="button" class="find" aria-label="Search" title="Search (Ctrl+K)" bind:this={searchButton} onclick={search}>
+                                <Icon name="search" size={19} /><span>Search everything…</span><kbd>Ctrl K</kbd>
+                            </button>
+                        {/if}
+                    </div>
+                    <div class="alert-zone"><Notifications /></div>
+                    <button type="button" class="who" aria-label="My profile" title={session.me?.name} disabled={!getPage('officer')} onclick={() => open('officer')}>
+                        <span class="name"><i data-radio={session.me?.status} style="background:var(--led,var(--tone-{status(session.me?.status).tone}))"></i><span class="truncate">{session.me?.name}</span></span>
+                        <span class="rank">{session.me?.callsign || session.me?.rank || primary?.short || 'Off duty'}</span>
+                    </button>
+                {:else}
+                    <div class="who public-name">
+                        <span class="name">San Andreas</span>
+                        <span class="rank">Public records</span>
+                    </div>
                 {/if}
-                <button class="top-button" aria-label="Shortcuts" title="Shortcuts (?)" onclick={() => (help = true)}><Icon name="help" size={20} /></button>
-                <button class="top-button" aria-label={website ? 'Sign out' : 'Close MDT'} title={website ? 'Sign out' : 'Close (Esc)'} onclick={onexit}><Icon name="power" size={20} /></button>
-            </aside>
+                <button class="tools-trigger" aria-label="MDT tools" aria-expanded={toolsOpen} title="MDT tools" bind:this={toolButton} onclick={() => toggleTools()}>
+                    <Icon name="down" size={18}/>
+                </button>
+                {#if toolsOpen}
+                    <aside class="tools-popup" bind:this={toolMenu}>
+                        {#if record}
+                            {#if record.history}<button onclick={()=>chooseTool(()=>tool='history')}><Icon name="history"/>History</button>{/if}
+                            {#if record.access}<button onclick={()=>chooseTool(()=>tool='access')}><Icon name="eye"/>Access</button>{/if}
+                        {/if}
+                        {#if staff}
+                            {#if windowWidth <= 570 && getPage('officer')}<button onclick={() => chooseTool(() => open('officer'))}><Icon name="user"/>My profile</button>{/if}
+                            <button title={'Click for ' + nextSize.toLowerCase()} onclick={()=>chooseTool(()=>reading(nextSize))}><Icon name="text"/>Text size <span>{router.reading}</span></button>
+                            {#if !website && windowWidth >= 880}<button onclick={()=>chooseTool(dock)}><Icon name="dock"/>{narrow?'Full view':'Dock right'}</button>{/if}
+                            {#if session.browser && !website}<button onclick={()=>chooseTool(()=>pairing=true)}><Icon name="link"/>Browser access</button>{/if}
+                        {/if}
+                        <button onclick={() => chooseTool(() => customising = true)}><Icon name="palette" />Appearance</button>
+                        <button onclick={()=>chooseTool(()=>help=true)}><Icon name="help"/>Shortcuts</button>
+                        <button onclick={()=>chooseTool(onexit)}><Icon name="power"/>{website?'Sign out':'Close MDT'}</button>
+                    </aside>
+                {/if}
+            </header>
+
+            <div class="tab-strip">
+                {#if overflowing}
+                    <button class="small" aria-label="Previous tab" title="Previous tab (Ctrl+Shift+Tab)" onclick={() => cycle(-1)}><Icon name="left" size={16} /></button>
+                {/if}
+                <div class="tabs" bind:this={strip} bind:clientWidth={stripWidth} onwheel={scrollTabs} class:dragging={!!drag}
+                    style:--slot-left={drag && `${drag.left}px`} style:--slot-width={drag && `${drag.width}px`}>
+                    {#each router.tabs as tab, i (tab.key)}
+                        {@const page = getPage(tab.page)}
+                        <div class="tab" class:on={tab.key === router.active} class:held={drag?.from === i}
+                            class:left={drag && drag.from < i && i <= drag.to} class:right={drag && drag.from > i && i >= drag.to}
+                            style:transform={drag?.from === i ? `translateX(${drag.offset}px)` : null}>
+                            <button class="open" title={tab.sub ? `${tab.title}\n${tab.sub}` : tab.title}
+                                onpointerdown={event => grab(event, tab, i)}
+                                onclick={event => { if (!suppressClick || !event.detail) activate(tab.key) }}>
+
+                                <Icon name={icons[page?.id] ?? page?.icon ?? 'lock'} size={17} stroke={1.8} />
+                                <span class="words">
+                                    <span class="title">{page ? tab.title : 'No access'}</span>
+                                    {#if page && tab.sub}<span class="sub">{tab.sub}</span>{/if}
+                                </span>
+                            </button>
+                            {#if staff && (tab.pinned || tab.key === router.active)}
+                                <button class="small" class:pinned={tab.pinned} aria-label={tab.pinned ? 'Unpin tab' : 'Pin tab'} title={tab.pinned ? 'Unpin tab' : 'Pin tab'} onclick={() => pin(tab.key)}><Icon name="pin" size={13} /></button>
+                            {/if}
+                            {#if !tab.pinned}<button class="small shut" aria-label="Close tab" title="Close tab" onclick={() => close(tab.key)}><Icon name="x" size={13} /></button>{/if}
+                        </div>
+                    {/each}
+                </div>
+                {#if overflowing}
+                    <button class="small" aria-label="Next tab" title="Next tab (Ctrl+Tab)" onclick={() => cycle(1)}><Icon name="right" size={16} /></button>
+                {/if}
+            </div>
+
+            <div class="body">
+                <div class="relative min-h-0 min-w-0 flex-1">
+                    {#each [...router.tabs, ...router.lists] as tab (tab.key)}
+                        {@const page = getPage(tab.page)}
+                        <div data-mdt-page={tab.page} class="absolute inset-0 flex flex-col overflow-hidden" class:hidden={tab.key !== router.active}>
+                            {#if page}
+                                <DraftNotice scope={tab.key} />
+                                <LazyPage load={page.load} params={tab.params} {tab} />
+                            {:else}
+                                <p class="p-6 text-sm text-dim">This page is not available.</p>
+                            {/if}
+                        </div>
+                    {/each}
+                </div>
+
+            </div>
         </div>
         <!-- Inside the tablet, so a docked MDT never covers the road with a dialog. -->
-        {#if ui.palette && staff}<Palette />{/if}
+        {#if customising}<Appearance onclose={() => (customising = false)} />{/if}
         {#if help}<Shortcuts page={activePage} onclose={() => (help = false)} />{/if}
         {#if pairing && session.browser && !website}<WebAccess onclose={() => (pairing = false)} />{/if}
-        {#if quick && staff}<QuickStatus onclose={() => (quick = false)} />{/if}
         {#if record && tool === 'access'}<AccessEditor type={record.type} id={record.id} onclose={() => (tool = null)} />{/if}
         {#if record && tool === 'history'}<Revisions type={record.type} id={record.id} onclose={() => (tool = null)} />{/if}
         <ConfirmDialog />
@@ -465,6 +547,7 @@
     }
 
     .name i {
+        flex: none;
         width: 9px;
         height: 9px;
         border-radius: 50%;
@@ -473,28 +556,6 @@
     .rank {
         font-size: 13px;
         color: var(--text-muted);
-    }
-
-    .crest {
-        display: grid;
-        flex: none;
-        place-items: center;
-        height: 52px;
-    }
-
-    .crest img {
-        width: 50px;
-        height: 50px;
-        object-fit: contain;
-    }
-
-    .crest > span {
-        display: grid;
-        place-items: center;
-        width: 44px;
-        height: 44px;
-        border-radius: var(--radius-sm);
-        color: var(--color-white);
     }
 
     .tab-strip {
@@ -650,24 +711,14 @@
         flex: 1;
     }
 
-    .rail {
-        display: flex;
-        flex: none;
-        flex-direction: column;
-        align-items: center;
-        gap: 6px;
-        width: 56px;
-        padding: 18px 0 14px;
-    }
-
     /* The tablet contains this panel, so it stays within the frame at any zoom or dock size. */
     .menu {
         position: absolute;
-        top: var(--bar-height);
-        left: var(--bar-start);
+        top: calc(100% + 9px);
+        left: 0;
         z-index: 35;
-        width: min(280px, calc(100% - 2 * var(--bar-start)));
-        max-height: calc(100% - var(--bar-height) - 12px);
+        width: 292px;
+        max-height: min(620px, calc(100vh / var(--scale) - var(--bar-height) - 40px));
         overflow-y: auto;
         overscroll-behavior: contain;
         border: 1px solid var(--border-strong);
@@ -730,23 +781,35 @@
         flex: 1;
     }
 
-    .website.narrow .find span {
-        white-space: nowrap;
+    .menu-host {
+        flex: none;
+        position: relative;
+    }
+    .find-host {
+        position: relative;
+        flex: 1;
+        min-width: 0;
+        max-width: 680px;
+    }
+    .find-host .find {
+        width: 100%;
+    }
+    .mast-name img {
+        width: 34px;
+        height: 36px;
+        object-fit: contain;
+    }
+    .name, .rank {
+        max-width: 100%;
         overflow: hidden;
         text-overflow: ellipsis;
     }
-
-    @media (max-width: 560px) {
-        .website .find { width: 42px; flex: none; justify-content: center; }
-        .website .find span { display: none; }
-        .website .who { max-width: calc(100% - 110px); }
-    }
-
-    .narrow .crest {
-        display: none;
-    }
-
-    .narrow .rail {
-        width: 44px;
+    @media (max-width: 880px) {
+        .tablet.narrow:not(.docked) {
+            width: 100%;
+            height: 100%;
+            margin: 0;
+            border-radius: 0;
+        }
     }
 </style>

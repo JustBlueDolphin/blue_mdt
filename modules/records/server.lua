@@ -12,12 +12,12 @@ end
 
 perm('reports.view', 'See reports', 'Open and list incident reports the department may see.', { police = 0, doj = 0 })
 perm('reports.create', 'Write reports', 'Start new incident reports.', { police = 0 })
-perm('reports.edit', 'Edit reports', 'Change reports owned by the department: text, people, charges, evidence.', { police = 0 })
-perm('reports.approve', 'Approve reports', 'Approve or return submitted reports, and reopen approved ones. Never your own approval.', { police = 2 })
+perm('reports.edit', 'Edit reports', 'Edit report text, people, charges and evidence. Mark police reports as draft or published.', { police = 0 })
+perm('reports.approve', 'Approve reports', 'Review submissions and reopen approved reports for non-police departments only. You cannot approve your own reports.')
 perm('reports.delete', 'Delete reports', 'Delete reports owned by the department.', { police = 3 })
 perm('reports.access', 'Manage report access', 'Restrict reports to departments, ranks, roles or people, and change their tags ACL.', { police = 2 })
 perm('reports.seal', 'Seal reports', 'See sealed reports and seal or unseal them.', { police = 3 })
-perm('reports.publish', 'Publish reports', 'Make reports public.')
+perm('reports.publish', 'Public release (legacy)', 'Make reports visible to the public through access settings. Police report stages use Edit reports.')
 
 perm('cases.view', 'See cases', 'Open and list cases the department may see.', { police = 0, doj = 0 })
 perm('cases.create', 'Open cases', 'Open new cases.', { police = 1 })
@@ -40,8 +40,7 @@ perm('evidence.lockers', 'Manage evidence lockers', 'Add, rename and retire the 
 mdt.upload.purpose('case.attachment', { permission = 'cases.edit' })
 mdt.upload.purpose('evidence.photo', { permission = 'evidence.edit' })
 
--- The narrative is editable only while the report is a draft or returned (common.reportContent); submit,
--- approve, return and reopen run inside mdt.docs.lock so no in-flight edit lands across them.
+-- Both police stages allow narrative changes. Other departments use the approval lock.
 mdt.doc('report.body', { label = 'Report', record = 'report', view = 'reports.view', edit = 'reports.edit',
     canEdit = function(_, id) return common.reportContent(id) end })
 mdt.doc('case.summary', { label = 'Case summary', record = 'case', view = 'cases.view', edit = 'cases.edit' })
@@ -114,14 +113,20 @@ mdt.stats.provide('reports.week', function(a)
     local base = ' FROM blue_mdt_reports x JOIN blue_mdt_records r ON r.record_type = ? AND r.record_id = x.id WHERE '
     local row = MySQL.single.await([[SELECT COALESCE(SUM(x.created_at >= NOW() - INTERVAL 7 DAY), 0) AS current,
         COALESCE(SUM(x.created_at < NOW() - INTERVAL 7 DAY), 0) AS previous]] .. base .. 'x.created_at >= NOW() - INTERVAL 14 DAY AND ' .. policy, params) or {}
-    local pending = 0
-    if mdt.can(a, 'reports.approve', nil, { silent = true }) then
-        pending = tonumber(MySQL.scalar.await("SELECT COUNT(*)" .. base .. "x.status = 'submitted' AND " .. policy, params)) or 0
-    end
+    -- Unfinished work can predate this week. A shared police draft counts as a draft for every reader.
+    local reviewable, bindings = common.reviewable(a)
+    for _, v in ipairs(params) do bindings[#bindings + 1] = v end
+    -- qbx-lint: disable-next-line security/sql-concatenation
+    local counts = MySQL.single.await(('SELECT SUM(%s) AS drafts, SUM(%s) AS pending'):format(common.directReportSQL, reviewable)
+        .. base .. "x.status IN ('draft', 'submitted', 'returned') AND " .. policy, bindings) or {}
+    local drafts, pending = tonumber(counts.drafts) or 0, tonumber(counts.pending) or 0
+    local hints = {}
+    if drafts > 0 then hints[#hints + 1] = drafts == 1 and '1 draft' or ('%d drafts'):format(drafts) end
+    if pending > 0 then hints[#hints + 1] = ('%d awaiting approval'):format(pending) end
     return {
         value = tonumber(row.current) or 0,
         previous = tonumber(row.previous) or 0,
-        hint = pending > 0 and ('%d awaiting approval'):format(pending) or nil,
+        hint = #hints > 0 and table.concat(hints, ' · ') or nil,
     }
 end, 'reports.view')
 

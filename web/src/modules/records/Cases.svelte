@@ -1,5 +1,6 @@
 <script>
-    import { Button, Toggle } from '$kit'
+    import { Button } from '$kit'
+    import Toggle from '$lib/components/Toggle.svelte'
     import { call } from '$lib/api.js'
     import { ago } from '$lib/format.js'
     import { open } from '$lib/router.svelte.js'

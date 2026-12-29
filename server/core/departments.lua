@@ -1,4 +1,4 @@
--- Departments, their jobs, roles, grade mappings, individual role grants and role permissions.
+-- Departments, their jobs, default roles, individual assignments and role permissions.
 -- All of it is small, so it lives in memory and is reloaded whole after every change.
 local serverConfig = require 'config.server'
 local validate = require 'server.core.validate'
@@ -8,11 +8,15 @@ local validate = require 'server.core.validate'
 ---@field department integer
 ---@field name string
 ---@field rank integer
+---@field legacyRank integer? immutable rank used only for legacy ACLs
 ---@field colour string?
 ---@field admin boolean
+---@field defaultRole boolean
+---@field seedKey integer? stable seed identity, independent of display priority
+---@field jobMembers table<string, table<string, true>> citizenid -> jobs for which the role is assigned
 ---@field grades table<string, table<integer, true>> job -> grade -> true
 ---@field own table<string, boolean> permission -> true grant / false deny (explicit rows only)
----@field effective table<string, boolean> own settings plus everything inherited from lower ranks
+---@field effective table<string, boolean> Everyone and the role's own settings
 
 ---@class MdtDepartment
 ---@field id integer
@@ -22,6 +26,7 @@ local validate = require 'server.core.validate'
 ---@field colour string
 ---@field logo string?
 ---@field requireDuty boolean
+---@field roleBased boolean
 ---@field sort integer
 ---@field jobs table<string, integer> job -> min grade
 ---@field roles MdtRole[] ascending rank
@@ -57,15 +62,23 @@ local function copy(t)
     return out
 end
 
----Works out each role's effective permissions. A role inherits from the rank level just below it;
----within one rank level, deny wins.
+---Priority orders the roles. It never grants permissions under the explicit role policy.
 ---@param dept MdtDepartment
-local function resolveInheritance(dept)
+local function resolveRoles(dept)
     table.sort(dept.roles, function(a, b)
         if a.rank ~= b.rank then return a.rank < b.rank end
         return a.id < b.id
     end)
 
+    if dept.roleBased then
+        for _, role in ipairs(dept.roles) do
+            role.effective = copy(dept.everyone or {})
+            for permission, effect in pairs(role.own) do role.effective[permission] = effect end
+        end
+        return
+    end
+
+    -- Legacy snapshots only. Startup upgrades every persisted department before opening the MDT.
     local below = copy(dept.everyone or {})
     local i = 1
 
@@ -130,10 +143,25 @@ function departments.settled()
     return not unpublished or gateHolder == coroutine.running()
 end
 
-function departments.reload()
-    local newById, newByJob, newRoles, newGrants = {}, {}, {}, {}
+-- Only SQL NULL is unrestricted. A malformed scope cannot silently become a manual grant.
+local function jobScope(raw)
+    assert(type(raw) == 'string' and raw:match('^%s*%['), 'invalid role job scope')
+    local list = json.decode(raw)
+    assert(type(list) == 'table' and #list > 0, 'invalid role job scope')
+    local jobs = {}
+    for i = 1, #list do
+        local job = list[i]
+        assert(type(job) == 'string' and validate.text(job, 50) == job, 'invalid scoped job')
+        jobs[job] = true
+    end
+    return jobs
+end
 
-    for _, row in ipairs(MySQL.query.await('SELECT * FROM blue_mdt_departments ORDER BY sort, id') or {}) do
+function departments.reload()
+    local newById, newByJob, newRoles, newGrants, defaults = {}, {}, {}, {}, {}
+
+    for _, row in ipairs(assert(MySQL.query.await('SELECT * FROM blue_mdt_departments ORDER BY sort, id'))) do
+        assert(row.access_version == nil or row.access_version == 0 or row.access_version == 1, 'unsupported department access version')
         newById[row.id] = {
             id = row.id,
             name = row.name,
@@ -142,13 +170,14 @@ function departments.reload()
             colour = row.colour,
             logo = row.logo,
             requireDuty = row.require_duty == 1 or row.require_duty == true,
+            roleBased = row.access_version == 1,
             sort = row.sort,
             jobs = {},
             roles = {},
         }
     end
 
-    for _, row in ipairs(MySQL.query.await('SELECT * FROM blue_mdt_department_jobs') or {}) do
+    for _, row in ipairs(assert(MySQL.query.await('SELECT * FROM blue_mdt_department_jobs'))) do
         local dept = newById[row.department_id]
 
         if dept then
@@ -158,7 +187,7 @@ function departments.reload()
         end
     end
 
-    for _, row in ipairs(MySQL.query.await('SELECT * FROM blue_mdt_roles') or {}) do
+    for _, row in ipairs(assert(MySQL.query.await('SELECT * FROM blue_mdt_roles'))) do
         local dept = newById[row.department_id]
 
         if dept then
@@ -167,34 +196,46 @@ function departments.reload()
                 department = dept.id,
                 name = row.name,
                 rank = row.rank,
+                legacyRank = row.legacy_rank,
                 colour = row.colour,
                 admin = row.is_admin == 1 or row.is_admin == true,
+                defaultRole = dept.roleBased and (row.is_default == 1 or row.is_default == true),
+                seedKey = row.seed_grade,
+                jobMembers = {},
                 grades = {},
                 own = {},
                 effective = {},
             }
 
+            if role.defaultRole then
+                assert(not role.admin, 'an administrator role cannot be a job default')
+                assert(not defaults[dept.id], 'a department can have only one job default')
+                defaults[dept.id] = role.id
+            end
             newRoles[role.id] = role
             dept.roles[#dept.roles + 1] = role
         end
     end
 
-    for _, row in ipairs(MySQL.query.await('SELECT * FROM blue_mdt_role_grades') or {}) do
+    for _, row in ipairs(assert(MySQL.query.await('SELECT * FROM blue_mdt_role_grades'))) do
         local role = newRoles[row.role_id]
 
-        if role then
+        if role and not newById[role.department].roleBased then
             role.grades[row.job] = role.grades[row.job] or {}
             role.grades[row.job][row.grade] = true
         end
     end
 
-    for _, row in ipairs(MySQL.query.await('SELECT * FROM blue_mdt_role_permissions') or {}) do
+    for _, row in ipairs(assert(MySQL.query.await('SELECT * FROM blue_mdt_role_permissions'))) do
         local role = newRoles[row.role_id]
         if role then role.own[row.permission] = row.effect == 1 or row.effect == true end
     end
 
-    for _, row in ipairs(MySQL.query.await('SELECT role_id, citizenid FROM blue_mdt_role_members') or {}) do
-        if newRoles[row.role_id] then
+    for _, row in ipairs(assert(MySQL.query.await('SELECT role_id, citizenid, job_scope FROM blue_mdt_role_members'))) do
+        local role = newRoles[row.role_id]
+        if role and row.job_scope ~= nil then
+            role.jobMembers[row.citizenid] = jobScope(row.job_scope)
+        elseif role then
             newGrants[row.citizenid] = newGrants[row.citizenid] or {}
             table.insert(newGrants[row.citizenid], row.role_id)
         end
@@ -202,7 +243,7 @@ function departments.reload()
 
     local categories = require 'server.core.categories'
     local rules = categories.prepare(newById)
-    for _, dept in pairs(newById) do resolveInheritance(dept) end
+    for _, dept in pairs(newById) do resolveRoles(dept) end
 
     byId, byJob, roles, grants = newById, newByJob, newRoles, newGrants
     categories.publish(rules)
@@ -248,12 +289,14 @@ function departments.summary()
         local roleList = {}
 
         for i, role in ipairs(dept.roles) do
-            roleList[i] = { id = role.id, name = role.name, rank = role.rank, colour = role.colour, admin = role.admin }
+            roleList[i] = { id = role.id, name = role.name, rank = role.rank, colour = role.colour, admin = role.admin,
+                defaultRole = role.defaultRole }
         end
 
         out[#out + 1] = {
             id = dept.id, name = dept.name, short = dept.short, type = dept.type, colour = dept.colour,
             logo = dept.logo, requireDuty = dept.requireDuty, sort = dept.sort, jobs = dept.jobs, roles = roleList,
+            roleBased = dept.roleBased,
         }
     end
 
@@ -265,63 +308,62 @@ function departments.summary()
     return out
 end
 
--- Both tables have a unique display field as well as a stable seed key. A duplicate
--- insert can match either, so only the seed key may supply an id for a job or grade.
--- Let the database decide which names collide under its actual collation.
+-- Signed seed identities in the existing unique column cannot collide with old Qbox
+-- grade keys (0..255). Renaming or reordering a role never changes its seed identity.
+departments.SEED = { base = -1, supervisor = -2, command = -3 }
+
+-- Display names and seed identities each have a unique index. Only the stable identity
+-- can confirm a successful insert when a custom name already exists.
 local function seedId(label, limit, suffixFormat, insert)
     for attempt = 1, 1000 do
         local suffix = attempt == 1 and '' or suffixFormat:format(attempt)
-        local id = insert(validate.text(label, limit - #suffix) .. suffix)
-        if id then return id end
+        local row = insert(validate.text(label, limit - #suffix) .. suffix)
+        if row then return row end
     end
     error('cannot allocate a unique seed name for ' .. label)
 end
 
-local function seedJob(name, job, sort)
-    -- The lowest grade gets the original title, independent of Qbox table order.
-    -- Invalid levels must never become grade zero. Leave this job unmarked for a corrected restart.
-    local levels, byLevel = {}, {}
-    for key, grade in pairs(job.grades or {}) do
-        local level = validate.int(key, 0, 255)
-        if not level or byLevel[level] or type(grade) ~= 'table' then
-            lib.print.warn(('skipping department seed for %s: invalid or duplicate grade %s'):format(name, tostring(key)))
-            return false
-        end
-        levels[#levels + 1], byLevel[level] = level, grade
-    end
-    table.sort(levels)
+local function query(sql, values)
+    return assert(MySQL.query.await(sql, values), 'department seed query failed')
+end
 
+local function seedJob(name, job, sort)
     local seed = serverConfig.seed
     local deptType = seed.jobOverrides[name] or seed.jobTypes[job.type]
     local label = name == 'lawyer' and 'Defense' or validate.text(job.label, 64) or name
     local short = validate.text(seed.shortCodes[name], 12) or validate.text(name:upper(), 12) or 'MDT'
-    local deptId = seedId(short, 12, '-%d', function(candidate)
-        MySQL.insert.await([[INSERT INTO blue_mdt_departments (seed_job, name, short, type, colour, require_duty, sort)
-            VALUES (?, ?, ?, ?, ?, 1, ?) ON DUPLICATE KEY UPDATE id = id]],
-            { name, label, candidate, deptType, seed.colours[name] or '#1971c2', sort })
-        return MySQL.scalar.await('SELECT id FROM blue_mdt_departments WHERE seed_job = ?', { name })
-    end)
-    MySQL.insert.await('INSERT INTO blue_mdt_department_jobs (department_id, job, min_grade) VALUES (?, ?, 0) ON DUPLICATE KEY UPDATE job = job', { deptId, name })
-
-    local bossIsAdmin = name ~= 'lawyer' and seed.bossIsAdmin
-    for _, level in ipairs(levels) do
-        local grade = byLevel[level]
-        local title = validate.text(grade.name, 48) or ('Grade %d'):format(level)
-        local roleId = seedId(title, 48, ' (%d)', function(candidate)
-            MySQL.insert.await([[INSERT INTO blue_mdt_roles (department_id, name, `rank`, is_admin, seed_grade)
-                VALUES (?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE id = id]],
-                { deptId, candidate, level, bossIsAdmin and grade.isboss and 1 or 0, level })
-            return MySQL.scalar.await('SELECT id FROM blue_mdt_roles WHERE department_id = ? AND seed_grade = ?', { deptId, level })
-        end)
-        MySQL.insert.await('INSERT IGNORE INTO blue_mdt_role_grades (role_id, job, grade) VALUES (?, ?, ?)', { roleId, name, level })
+    local function existing()
+        return query('SELECT id, short, access_version FROM blue_mdt_departments WHERE seed_job = ?', { name })[1]
     end
-    return true
+    local dept = existing() or seedId(short, 12, '-%d', function(candidate)
+        query([[INSERT INTO blue_mdt_departments (seed_job, name, short, type, colour, require_duty, sort, access_version)
+            VALUES (?, ?, ?, ?, ?, 1, ?, 1) ON DUPLICATE KEY UPDATE id = id]],
+            { name, label, candidate, deptType, seed.colours[name] or '#1971c2', sort })
+        return existing()
+    end)
+    -- An interrupted legacy seed belongs to the converter. Never add a default to that department.
+    if dept.access_version == 0 then return end
+    assert(dept.access_version == 1, 'unsupported department seed version')
+    query('INSERT INTO blue_mdt_department_jobs (department_id, job, min_grade) VALUES (?, ?, 0) ON DUPLICATE KEY UPDATE job = job',
+        { dept.id, name })
+
+    local keys = departments.SEED
+    local function role(title, priority, key, admin, automatic)
+        seedId(title, 48, ' (%d)', function(candidate)
+            query([[INSERT INTO blue_mdt_roles (department_id, name, `rank`, is_admin, seed_grade, is_default)
+                VALUES (?, ?, ?, ?, ?, ?) ON DUPLICATE KEY UPDATE id = id]],
+                { dept.id, candidate, priority, admin, key, automatic })
+            return query('SELECT id FROM blue_mdt_roles WHERE department_id = ? AND seed_grade = ?', { dept.id, key })[1]
+        end)
+    end
+    role(dept.short, 0, keys.base, 0, 1)
+    role('Supervisor', 5, keys.supervisor, 0, 0)
+    role('Command', 10, keys.command, 1, 0)
 end
 
----First start: one department per qbx job of a seeded type, one role per grade.
+---One department per configured Qbox job. Only the base role is automatic.
 ---@return boolean seeded
 function departments.seedIfEmpty()
-
     local seed = serverConfig.seed
     local jobs = exports.qbx_core:GetJobs()
     local names, seeded = {}, 0
@@ -333,14 +375,15 @@ function departments.seedIfEmpty()
     table.sort(names)
 
     for sort, name in ipairs(names) do
-        local done = MySQL.scalar.await('SELECT `value` FROM blue_mdt_meta WHERE `key` = ?', { 'seed:' .. name })
-        if not done and seedJob(name, jobs[name], sort) then
+        local key = { 'seed:' .. name }
+        if not query('SELECT `value` FROM blue_mdt_meta WHERE `key` = ?', key)[1] then
+            seedJob(name, jobs[name], sort)
+            query('INSERT INTO blue_mdt_meta (`key`, `value`) VALUES (?, NOW()) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)', key)
             seeded = seeded + 1
-            MySQL.query.await('INSERT INTO blue_mdt_meta (`key`, `value`) VALUES (?, NOW()) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)', { 'seed:' .. name })
         end
     end
 
-    MySQL.query.await("INSERT INTO blue_mdt_meta (`key`, `value`) VALUES ('departments_seeded', NOW()) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)")
+    query("INSERT INTO blue_mdt_meta (`key`, `value`) VALUES ('departments_seeded', NOW()) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)")
     if seeded > 0 then lib.print.info(('completed %d department seeds from qbx jobs'):format(seeded)) end
 
     return seeded > 0

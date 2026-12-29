@@ -58,5 +58,8 @@ export const fail = (err) => toast(say(err), 'error')
 export const fromLocalInput = (value) => (value ? Math.floor(new Date(value).getTime() / 1000) : null)
 
 export function voterRoles(departments) {
-    return departments.flatMap((d) => (d.roles ?? []).map((r) => ({ value: r.id, label: `${d.short} ${r.name} and above` })))
+    return departments.flatMap((d) => (d.roles ?? []).map((r) => ({
+        value: r.id,
+        label: `${d.short} ${r.name}${d.roleBased ? '' : ' and above'}`,
+    })))
 }

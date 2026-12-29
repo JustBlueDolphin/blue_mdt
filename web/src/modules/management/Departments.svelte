@@ -6,13 +6,14 @@
     import Field from '$lib/components/Field.svelte'
     import Setting from './Setting.svelte'
     import ColourField from './ColourField.svelte'
+    import { open } from '$lib/router.svelte.js'
     import { confirm } from '$lib/ui.svelte.js'
     import Modal from '$lib/components/Modal.svelte'
     import Select from '$lib/components/Select.svelte'
     import ServiceSelect from '$lib/components/ServiceSelect.svelte'
     import { serviceDetails } from '$lib/services.js'
     import TextField from '$lib/components/TextField.svelte'
-    import { save } from './api.js'
+    import { administratorSummary, save } from './api.js'
 
     let { overview, dept = null } = $props()
 
@@ -20,21 +21,26 @@
     const types = $derived(overview.types.map((t) => ({ value: t, label: TYPE_LABELS[t] ?? t })))
 
     const blank = () => ({ name: '', short: '', type: 'police', colour: '#1971c2', logo: '', requireDuty: true })
-    const blankNew = () => ({ ...blank(), administrator: '' })
     const fromDept = (d) => ({ name: d.name, short: d.short, type: d.type, colour: d.colour, logo: d.logo ?? '', requireDuty: d.requireDuty })
+    const base = $derived(dept?.roles.find(role => role.defaultRole))
 
     let form = $state(blank())
     let jobs = $state([])
     let busy = $state(false)
     let creating = $state(null)
+    let administrator = $state(null)
     let newJob = $state(null)
     let preset = $state('')
     const conflict = $derived(creating && overview.departments.find(d =>
         d.short.toUpperCase() === creating.short.trim().toUpperCase()))
+    const first = $derived(administrator?.trim().toUpperCase())
+    const validFirst = $derived(administrator === null || /^[A-Z0-9]{1,50}$/.test(first))
+    const canCreate = $derived(overview.superadmin && creating?.name.trim() && creating.short.trim() && !conflict && validFirst)
+    const firstAccess = 'This Command assignment stays in effect until removed, even without a department job. ' + administratorSummary
 
     function choosePreset(code) {
         preset = code
-        // Only prefill the four public fields. Keep any first administrator and duty choice.
+        // Keep the logo and duty choice when switching templates.
         const { name, short, type, colour } = serviceDetails(code) ?? blank()
         Object.assign(creating, { name, short, type, colour })
     }
@@ -50,6 +56,7 @@
     const jobOptions = $derived(overview.jobs.filter((j) => !jobs.some((m) => m.job === j.name)).map((j) => ({ value: j.name, label: `${j.label} (${j.name})` })))
     const dirty = $derived(dept && JSON.stringify(form) !== JSON.stringify(fromDept(dept)))
     const jobsDirty = $derived(dept && JSON.stringify(jobs) !== JSON.stringify(dept.jobs))
+    const jobsValid = $derived(jobs.every(job => Number.isInteger(job.minGrade) && job.minGrade >= 0 && job.minGrade <= 255))
 
     async function saveDetails() {
         if (busy || !dept || !dirty) return
@@ -72,25 +79,37 @@
     }
 
     async function saveJobs() {
+        if (busy || !jobsDirty || !jobsValid) return
         busy = true
-        await save('management.department.jobs', { id: dept.id, jobs: jobs.map((j) => ({ job: j.job, minGrade: Number(j.minGrade) })) })
-        busy = false
+        try {
+            await save('management.department.jobs', { id: dept.id, jobs: jobs.map(({ job, minGrade }) => ({ job, minGrade })) })
+        } finally { busy = false }
     }
 
     function addJob() {
         if (!newJob) return
-        jobs.push({ job: newJob, minGrade: 0 })
+        jobs.push({ job: newJob, minGrade: jobInfo(newJob)?.grades?.[0]?.level ?? 0 })
         newJob = null
     }
 
     async function create() {
-        if (busy || conflict) return
+        if (busy || !canCreate) return
         busy = true
-        const { logo, administrator, ...rest } = creating
-        const first = administrator.trim().toUpperCase()
-        const done = await save('management.department.save', { ...rest, logo: logo.trim() || false, administrator: first || undefined }, 'Department created')
-        busy = false
-        if (done) creating = null
+        const { logo, ...rest } = creating
+        const recipient = first
+        try {
+            if (recipient && !await confirm({
+                title: 'Give ' + recipient + ' Command in ' + rest.short.trim().toUpperCase() + '?',
+                body: firstAccess, confirm: 'Create and grant Command', danger: true,
+            })) return
+            if (!canCreate || first !== recipient) return
+            const done = await save('management.department.save', { ...rest, logo: logo.trim() || false,
+                administrator: recipient || undefined }, 'Department created')
+            if (done) {
+                creating = null
+                if (done.id) open('management', { department: done.id, section: 'departments' })
+            }
+        } finally { busy = false }
     }
 
     async function remove() {
@@ -101,10 +120,10 @@
 </script>
 
 {#snippet details(values, editable, canChangeType)}
-    <TextField label="Name" bind:value={values.name} maxlength={64} disabled={!editable} />
-    <div class="flex gap-3">
-        <TextField class="flex-1" label="Short code" bind:value={values.short} maxlength={12} disabled={!editable} />
-        <Select class="flex-1" label="Type" bind:value={values.type} options={types} disabled={!canChangeType} />
+    <div class="flex flex-wrap gap-3">
+        <TextField class="grow basis-64" label="Name" bind:value={values.name} maxlength={64} disabled={!editable} />
+        <TextField class="grow basis-28" label="Short code" bind:value={values.short} maxlength={12} disabled={!editable} />
+        <Select class="grow basis-36" label="Type" bind:value={values.type} options={types} disabled={!canChangeType} />
         <ColourField bind:value={values.colour} disabled={!editable} />
     </div>
     {#if !canChangeType}<p class="text-[13px] text-dim">Only super-admins can change the department type.</p>{/if}
@@ -118,8 +137,8 @@
 
 {#snippet adminActions()}
     <div class="flex flex-wrap items-center gap-2">
-        {#if dept}<Button variant="danger" size="sm" onclick={remove}>Delete department</Button>{/if}
-        <Button variant="subtle" size="sm" onclick={() => { preset = ''; creating = blankNew() }}><Icon name="plus" size={15} /> New department</Button>
+        {#if dept}<Button variant="danger" size="sm" disabled={busy} onclick={remove}>Delete department</Button>{/if}
+        <Button variant="subtle" size="sm" disabled={busy} onclick={() => { preset = ''; administrator = null; creating = blank() }}><Icon name="plus" size={15} /> New department</Button>
     </div>
 {/snippet}
 
@@ -128,7 +147,7 @@
     {#if overview.superadmin}{@render adminActions()}{/if}
 {:else}
     <div class="cols">
-        <div>
+        <div class="col-span-full">
             <Card title="Details">
                 {#snippet actions()}
                     {#if dept.can.manage}
@@ -139,17 +158,20 @@
                 <div class="part flex flex-col gap-3">{@render details(form, dept.can.manage, overview.superadmin)}</div>
                 {#if overview.superadmin}<div class="part">{@render adminActions()}</div>{/if}
             </Card>
-        </div>
 
-        <div class="wide">
-            <Card title="Jobs" count={jobs.length}>
+            <Card title="Department jobs" count={jobs.length}>
                 {#snippet actions()}
                     {#if dept.can.jobs}
                         <Button variant="subtle" size="sm" disabled={!jobsDirty || busy} onclick={() => (jobs = dept.jobs.map((j) => ({ ...j })))}>Reset</Button>
-                        <Button size="sm" disabled={!jobsDirty || busy} onclick={saveJobs}>Save jobs</Button>
+                        <Button size="sm" disabled={!jobsDirty || !jobsValid || busy} onclick={saveJobs}>Save jobs</Button>
                     {/if}
                 {/snippet}
-                <p class="text-[13px] text-muted">People with these jobs join the department at the minimum grade or above. Choose which roles they get under Roles.</p>
+                <p class="text-[13px] text-muted wrap-anywhere">
+                    The minimum grade determines who joins the department.
+                    {#if base}Qualifying employees receive <strong>{base.name}</strong> as their base role.
+                    {:else}No automatic base role is set.{/if}
+                    Assign additional roles by person in Roles. Promotions don’t add extra roles.
+                </p>
                 {#each jobs as job, i (job.job)}
                     {@const label = `Minimum grade for ${job.job}`}
                     <div class="row flex-wrap items-end">
@@ -165,16 +187,17 @@
                             </Field>
                         {/if}
                         {#if dept.can.jobs}
-                            <Button variant="danger" size="sm" onclick={() => jobs.splice(i, 1)}>Remove</Button>
+                            <Button variant="danger" size="sm" disabled={busy} onclick={() => jobs.splice(i, 1)}>Remove</Button>
                         {/if}
                     </div>
                 {:else}
                     <p class="text-sm text-dim">No one joins by job yet.{dept.can.jobs ? ' Add a job below.' : ''}</p>
                 {/each}
                 {#if dept.can.jobs}
+                    {#if !jobsValid}<p class="text-sm text-danger" role="alert">Minimum grades must be whole numbers from 0 to 255.</p>{/if}
                     <div class="flex flex-wrap items-end gap-2">
                         <Select label="New job" bind:value={newJob} options={jobOptions} placeholder="Choose a job" class="max-w-72 min-w-36 flex-1" />
-                        <Button variant="subtle" size="sm" disabled={!newJob} onclick={addJob}><Icon name="plus" size={15} /> Add job</Button>
+                        <Button variant="subtle" size="sm" disabled={busy || !newJob} onclick={addJob}><Icon name="plus" size={15} /> Add job</Button>
                     </div>
                 {/if}
             </Card>
@@ -183,7 +206,7 @@
 {/if}
 
 {#if creating}
-    <Modal title="New department" width={560} onclose={() => (creating = null)}>
+    <Modal title="New department" width={560} onclose={() => { if (!busy) creating = null }}>
         <Field label="Service template" hint="Fills in the name, short code, type and colour. Link jobs separately after creation.">
             <ServiceSelect label="Service template" value={preset} placeholder="Start blank" types={overview.types} onchange={choosePreset} />
         </Field>
@@ -191,11 +214,18 @@
         {#if conflict}
             <p role="alert" class="text-sm text-danger">{conflict.short} belongs to {conflict.name}. Choose another short code.</p>
         {/if}
-        <TextField label="First administrator (citizen ID)" bind:value={creating.administrator} maxlength={16} placeholder="Optional" />
-        <p class="text-[13px] text-muted">New departments start with two roles, Member and Command. The first administrator gets Command. If you leave this blank, only super-admins can manage the department until someone gets Command.</p>
+        <p class="text-[13px] text-muted">Link jobs after creation. Qualifying employees receive the base role automatically. Assign Supervisor and Command individually in Roles.</p>
+        <fieldset data-no-draft disabled={busy} class="flex flex-col gap-3">
+            <Setting label="Appoint a first administrator" checked={administrator !== null} onchange={checked => administrator = checked ? '' : null} />
+            {#if administrator !== null}
+                <TextField label="First administrator (citizen ID)" bind:value={administrator} maxlength={50}
+                    error={first && !validFirst ? 'Use only letters and numbers.' : null} />
+                <p class="notice" style:--tone="var(--tone-amber)">{firstAccess}</p>
+            {/if}
+        </fieldset>
         {#snippet footer()}
-            <Button variant="subtle" onclick={() => (creating = null)}>Cancel</Button>
-            <Button disabled={busy || !!conflict || !creating.name.trim() || !creating.short.trim()} onclick={create}>Create department</Button>
+            <Button variant="subtle" disabled={busy} onclick={() => (creating = null)}>Cancel</Button>
+            <Button disabled={busy || !canCreate} onclick={create}>Create department</Button>
         {/snippet}
     </Modal>
 {/if}

@@ -7,9 +7,13 @@
 import { call, errorText, MdtError, onPush } from '$lib/api.js'
 import { toast } from '$lib/ui.svelte.js'
 
+export const administratorSummary = 'Administrators get every MDT permission by default, including role and permission management. Explicit denials, role protections and super-admin restrictions still apply.'
+
 const TEXTS = {
-    above_rank: 'Only roles ranked below your own can be changed.',
-    not_held: "You can't grant or lift what you don't hold yourself.",
+    above_rank: 'This change would affect a protected role. Ask a manager with a higher delegation priority.',
+    not_held: 'You can only grant access or remove restrictions for permissions you hold.',
+    default_exists: 'This department already has a base role. Turn off its automatic assignment first.',
+    not_employed: 'This person needs a qualifying job in this department before you can assign a role.',
     last_admin: 'That would leave the department without an administrator who can open Management.',
     stale: 'Someone else changed this meanwhile. Reload and try again.',
     reload_failed: 'Saved, but not live yet. The MDT is paused while automatic recovery retries.',
@@ -21,7 +25,7 @@ const TEXTS = {
     job_taken: 'That job belongs to another department. Ask a super-admin.',
     unknown_job: 'That job does not exist.',
     job_not_mapped: 'Map the job to the department first.',
-    unknown_person: 'Nobody has that citizen id.',
+    unknown_person: 'Nobody has that citizen ID.',
     department_in_use: 'Department still in use. Check records, applications, notices, lockers, training history and pay overrides.',
     department_has_forms: 'This department owns application forms. Keep its current type and create a separate department for the new service.',
     bad_name: 'Give it a name.',

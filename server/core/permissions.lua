@@ -8,7 +8,7 @@ local permissions = {}
 ---@field description string
 ---@field category string
 ---@field module string?
----@field default table<string, integer|false>? department type -> lowest role rank that gets it on first seed
+---@field default table<string, integer|false>? department type -> initial permission tier
 
 ---@type table<string, MdtPermission>
 local registry = {}
@@ -26,8 +26,8 @@ end
 
 ---@class MdtPermissionOptions
 ---@field category string? group on the Management page (defaults to the module's name)
----@field default table<string, integer|false>? e.g. { police = 0, doj = 1 }: on first seed, every role of that
----department type at or above that rank is granted it. Leave out for "nobody until granted".
+---@field default table<string, integer|false>? 0 for the department role, 1-2 for Supervisor, 3+ for Command.
+---Leave out for "nobody until granted". Display order and job grades have no effect.
 
 ---Registers one permission.
 ---```lua
@@ -75,13 +75,36 @@ function permissions.list()
     return out
 end
 
+-- A converted or custom department has no safe destination unless it has the matching
+-- seeded role. Never guess from a title, display priority or a former job grade.
+local function destination(dept, tier, keys)
+    if dept.roleBased then
+        local key = tier == 0 and keys.base or tier <= 2 and keys.supervisor or keys.command
+        for _, role in ipairs(dept.roles) do
+            if role.seedKey == key then
+                if tier > 0 and role.defaultRole then return end
+                if key == keys.command and not role.admin then return end
+                return role
+            end
+        end
+        return
+    end
+
+    -- Unversioned snapshots retain the original seed rule.
+    local lowest
+    for _, role in ipairs(dept.roles) do
+        if role.rank >= tier and (not lowest or role.rank < lowest.rank) then lowest = role end
+    end
+    return lowest
+end
+
 ---Gives each department the registered defaults of permissions that were never seeded before, once.
 ---@param departments MdtDepartmentStore
 function permissions.seedDefaults(departments)
     local seeded = {}
     -- One department at a time: the whole table is over oxmysql's 1000-row warning on a seeded server.
     for _, dept in pairs(departments.all()) do
-        local rows = MySQL.query.await('SELECT permission FROM blue_mdt_permission_seeds WHERE department_id = ?', { dept.id }) or {}
+        local rows = assert(MySQL.query.await('SELECT permission FROM blue_mdt_permission_seeds WHERE department_id = ?', { dept.id }))
         for i = 1, #rows do seeded[rows[i].permission .. ':' .. dept.id] = true end
     end
 
@@ -93,24 +116,23 @@ function permissions.seedDefaults(departments)
         for _, dept in pairs(departments.all()) do
             if not seeded[perm.name .. ':' .. dept.id] then
                 marks[#marks + 1] = { perm.name, dept.id }
-                local minRank = perm.default and perm.default[dept.type]
-                if minRank then
-                    local lowest
-                    for _, role in ipairs(dept.roles) do
-                        if role.rank >= minRank and (not lowest or role.rank < lowest.rank) then lowest = role end
-                    end
-                    if lowest then inserts[#inserts + 1] = { lowest.id, perm.name } end
+                local tier = perm.default and perm.default[dept.type]
+                if tier then
+                    local role = destination(dept, tier, departments.SEED)
+                    if role and (not role.own or role.own[perm.name] == nil) then inserts[#inserts + 1] = { role.id, perm.name } end
                 end
             end
         end
     end
 
     if #inserts > 0 then
-        MySQL.prepare.await('INSERT IGNORE INTO blue_mdt_role_permissions (role_id, permission, effect) VALUES (?, ?, 1)', inserts)
+        assert(MySQL.prepare.await('INSERT IGNORE INTO blue_mdt_role_permissions (role_id, permission, effect) VALUES (?, ?, 1)', inserts) ~= false,
+            'cannot seed role permissions')
     end
 
     if #marks > 0 then
-        MySQL.prepare.await('INSERT IGNORE INTO blue_mdt_permission_seeds (permission, department_id) VALUES (?, ?)', marks)
+        assert(MySQL.prepare.await('INSERT IGNORE INTO blue_mdt_permission_seeds (permission, department_id) VALUES (?, ?)', marks) ~= false,
+            'cannot record permission seeds')
         lib.print.info(('seeded defaults for %d new permissions'):format(#marks))
     end
 

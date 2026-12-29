@@ -1,29 +1,16 @@
-// The permission matrix's rules on the client, so a pending change shows its effect before it is saved.
-// The server decides; this mirrors its inheritance (modules/management/model.lua, effective()).
-
-/** own: { perm: true|false }. Returns { roleId: { perm: true|false } }. */
+// The server decides. Each role starts with Everyone, regardless of priority or list order.
 export function effective(roles, everyone = {}) {
-    const list = [...roles].sort((a, b) => a.rank - b.rank || a.id - b.id)
-    const out = {}
-    let below = { ...everyone }
+    return Object.fromEntries(roles.map(r => [r.id, { ...everyone, ...r.own }]))
+}
 
-    for (let i = 0; i < list.length; ) {
-        const rank = list[i].rank
-        const level = {}
-        let j = i
-        for (; j < list.length && list[j].rank === rank; j++) {
-            const role = list[j]
-            const eff = { ...below }
-            for (const [perm, effect] of Object.entries(role.own)) if (eff[perm] !== false) eff[perm] = effect
-            out[role.id] = eff
-            for (const [perm, effect] of Object.entries(role.own)) if (level[perm] === undefined || effect === false) level[perm] = effect
-        }
-        const next = { ...below }
-        for (const [perm, effect] of Object.entries(level)) if (next[perm] !== false) next[perm] = effect
-        below = next
-        i = j
+// Combine only roles held by this member. An explicit denial also blocks administrator defaults.
+export function memberPermissions(roles, everyone = {}, names) {
+    const out = new Set()
+    const admin = roles.some(r => r.admin)
+    for (const name of names) {
+        if (roles.some(r => r.own?.[name] === false)) continue
+        if (admin || everyone[name] === true || roles.some(r => r.own?.[name] === true)) out.add(name)
     }
-
     return out
 }
 

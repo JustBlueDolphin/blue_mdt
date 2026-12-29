@@ -1,9 +1,10 @@
 <script>
-    import { Button, Toggle } from '$kit'
+    import { Button } from '$kit'
+    import Toggle from '$lib/components/Toggle.svelte'
     import { website } from '$lib/browser.js'
     import { call, onPush } from '$lib/api.js'
     import { can, session } from '$lib/session.svelte.js'
-    import { open } from '$lib/router.svelte.js'
+    import { consumeIntent, open } from '$lib/router.svelte.js'
     import { toastError, toast } from '$lib/ui.svelte.js'
     import { ago } from '$lib/format.js'
     import Badge from '$lib/components/Badge.svelte'
@@ -27,6 +28,15 @@
     let dialog = $state(null), serial = $state(''), reason = $state(''), located = $state(null)
     let preview = $state(null), stock = $state(false), unavailable = $state(null)
     let loadNumber = 0
+    let linkVersion = $state(0)
+    let nextLink = 0
+    $effect.pre(() => {
+        if (kind === 'bolo' && consumeIntent(tab?.key)?.open) {
+            query = ''
+            onlyOpen = true
+            linkVersion = ++nextLink
+        }
+    })
     const columns = [
         { key: 'title', label: 'Record' },
         { key: 'status', label: 'Status', width: '160px' },
@@ -104,7 +114,7 @@
         {/if}
     </header>
     {#if preview}<StockRegistration registration={preview} />{/if}
-    <DataTable bind:this={table} {columns} key={kind + ':' + onlyOpen} load={list}
+    <DataTable bind:this={table} {columns} key={kind + ':' + onlyOpen + ':' + linkVersion} load={list}
         onrowclick={(row) => open(kind, { id: row.id })}
         empty={unavailable ?? (stock ? 'Enter an exact plate and choose Look up vehicle to check its Qbox registration.' : 'No matching records.')}>
         {#snippet cell(row, column)}

@@ -85,7 +85,25 @@ local function reaching(a, perm, env)
     return out
 end
 
----Whether the actor matches an ACL's roles, or its departments at the minimum rank.
+-- Legacy thresholds on records and tags keep the ranks of the roles held at
+-- their pre-conversion values. A new role carries no positive legacy rank.
+-- The same value must be bound in list/count queries and used on direct reads.
+local function aclRank(deptId, membership)
+    local dept = departments.get(deptId)
+    if not dept then return 0 end
+    if not dept.roleBased then return membership.rank end
+
+    local highest = 0
+    for id in pairs(membership.roles) do
+        local role = departments.role(id)
+        if role and role.department == deptId and role.legacyRank then
+            highest = math.max(highest, role.legacyRank)
+        end
+    end
+    return highest
+end
+
+---Whether the actor matches an ACL's roles or one of its department grants.
 ---@param a MdtActor
 ---@param acl MdtAcl
 ---@param owner integer?
@@ -111,7 +129,7 @@ local function matchAcl(a, acl, owner, reach)
         local deptId = listed[i]
         local m = a.memberships[deptId]
 
-        if m and m.active and contains(reach, deptId) and m.rank >= (acl.minRank or 0) then return true end
+        if m and m.active and contains(reach, deptId) and (not acl.minRank or aclRank(deptId, m) >= acl.minRank) then return true end
     end
 
     return false
@@ -287,49 +305,53 @@ function access.sqlFilter(subject, perm, recordType, alias)
         return ('JSON_CONTAINS(COALESCE(JSON_EXTRACT(%s, "$.%s"), "[]"), %s)'):format(acl, field, bind(json.encode(value)))
     end
     local acl = alias .. '.acl'
-    local function aclMatch(expression, defaultOwner, reach)
-        local parts = { has(expression, 'people', a.citizenid) }
-        for roleId in pairs(actor.roles(a)) do parts[#parts + 1] = has(expression, 'roles', roleId) end
-        for _, deptId in ipairs(reach) do
-            local m = a.memberships[deptId]
-            local listed = has(expression, 'departments', deptId)
-            local ownerReach = ''
-            if not READ[perm:match('%.([^%.]+)$')] then
-                ownerReach = ' AND (' .. alias .. '.department_id = ' .. bind(deptId)
-                if access.isSteward(recordType, deptId) then ownerReach = ownerReach .. ' OR ' .. alias .. '.department_id IS NULL' end
-                ownerReach = ownerReach .. ')'
-            end
-            local fallback = defaultOwner and (' OR (JSON_EXTRACT(%s, "$.departments") IS NULL AND (JSON_EXTRACT(%s, "$.minRank") IS NOT NULL OR (JSON_EXTRACT(%s, "$.roles") IS NULL AND JSON_EXTRACT(%s, "$.people") IS NULL)) AND %s.department_id = %s)'):format(expression, expression, expression, expression, alias, bind(deptId)) or ''
-            parts[#parts + 1] = ('((%s%s) AND COALESCE(JSON_VALUE(%s, "$.minRank"), 0) <= %s)'):format(listed, fallback, expression, bind(m.rank)) .. ownerReach
-        end
-        return '(' .. table.concat(parts, ' OR ') .. ')'
-    end
-    local viewers = actor.granting(a, perm)
     local read = READ[perm:match('%.([^%.]+)$')] == true
+    local held = actor.roles(a)
+    local viewers = actor.granting(a, perm)
     local function named() return has(acl, 'people', a.citizenid) end
     local function sealedNamed() return read and named() or '0' end
     local function author() return alias .. '.author = ' .. bind(a.citizenid) end
+    local function departmentReach(deptId, sharingRead)
+        local owners = sharingRead and sharing.ownersVisibleTo(recordType, { deptId }) or { deptId }
+        local parts = {}
+        if sharingRead or access.isSteward(recordType, deptId) then parts[1] = alias .. '.department_id IS NULL' end
+        for _, owner in ipairs(owners) do parts[#parts + 1] = alias .. '.department_id = ' .. bind(owner) end
+        if sharingRead then
+            parts[#parts + 1] = has(acl, 'departments', deptId)
+            parts[#parts + 1] = named()
+            for roleId in pairs(held) do parts[#parts + 1] = has(acl, 'roles', roleId) end
+        end
+        return '(' .. table.concat(parts, ' OR ') .. ')'
+    end
+    local function aclMatch(expression, isTag)
+        local parts = { has(expression, 'people', a.citizenid) }
+        for roleId in pairs(held) do parts[#parts + 1] = has(expression, 'roles', roleId) end
+        for _, deptId in ipairs(viewers) do
+            local m = a.memberships[deptId]
+            local listed = has(expression, 'departments', deptId)
+            local fallback = (' OR (JSON_EXTRACT(%s, "$.departments") IS NULL AND (JSON_EXTRACT(%s, "$.minRank") IS NOT NULL OR (JSON_EXTRACT(%s, "$.roles") IS NULL AND JSON_EXTRACT(%s, "$.people") IS NULL)) AND %s.department_id = %s)'):format(expression, expression, expression, expression, alias, bind(deptId))
+            local match = ('((%s%s) AND COALESCE(JSON_VALUE(%s, "$.minRank"), 0) <= %s)'):format(listed, fallback, expression, bind(aclRank(deptId, m)))
+            -- Only a record's own ACL extends read reach. A tag must match a
+            -- department that reaches this record. Bind after the threshold.
+            if isTag or not read then match = match .. ' AND ' .. departmentReach(deptId, read) end
+            parts[#parts + 1] = match
+        end
+        return '(' .. table.concat(parts, ' OR ') .. ')'
+    end
     local function reaches(permission, sharingRead)
         local out = {}
         for _, deptId in ipairs(actor.granting(a, permission)) do
-            local owners = sharingRead and sharing.ownersVisibleTo(recordType, { deptId }) or { deptId }
-            local parts = {}
-            if sharingRead or access.isSteward(recordType, deptId) then parts[1] = alias .. '.department_id IS NULL' end
-            for _, owner in ipairs(owners) do parts[#parts + 1] = alias .. '.department_id = ' .. bind(owner) end
-            if sharingRead then
-                parts[#parts + 1] = has(acl, 'departments', deptId)
-                parts[#parts + 1] = named()
-                for roleId in pairs(actor.roles(a)) do parts[#parts + 1] = has(acl, 'roles', roleId) end
-            end
-            out[#out + 1] = '(' .. table.concat(parts, ' OR ') .. ')'
+            out[#out + 1] = departmentReach(deptId, sharingRead)
         end
         return #out > 0 and '(' .. table.concat(out, ' OR ') .. ')' or '0'
     end
     local sealer = def.permission .. '.seal'
     local clause = '(' .. reaches(perm, read)
     if read then clause = clause .. ' OR ' .. named() .. ' OR ' .. author() end
-    clause = clause .. ') AND (' .. alias .. ".visibility IN ('internal', 'public') OR (" .. alias .. ".visibility = 'sealed' AND (" .. sealedNamed() .. ' OR ' .. reaches(sealer, false) .. ')) OR (' .. alias .. ".visibility = 'restricted' AND (" .. named() .. ' OR ' .. author() .. ' OR ' .. reaches(sealer, false) .. ' OR ' .. aclMatch(acl, true, viewers) .. ')))'
-    clause = clause .. ' AND (' .. reaches(sealer, false) .. ' OR NOT EXISTS (SELECT 1 FROM blue_mdt_record_tags rt JOIN blue_mdt_tags tag ON tag.id = rt.tag_id WHERE rt.record_type = ' .. bind(recordType) .. ' AND rt.record_id = ' .. alias .. '.record_id AND tag.acl IS NOT NULL AND NOT ' .. aclMatch('tag.acl', true, viewers) .. '))'
+    clause = clause .. ') AND (' .. alias .. ".visibility IN ('internal', 'public') OR (" .. alias .. ".visibility = 'sealed' AND (" .. sealedNamed() .. ' OR ' .. reaches(sealer, false) .. ')) OR (' .. alias .. ".visibility = 'restricted' AND (" .. named() .. ' OR ' .. author() .. ' OR ' .. reaches(sealer, false) .. ' OR ' .. aclMatch(acl, false) .. ')))'
+    -- On ownerless records the implicit owner comparison can be SQL NULL.
+    -- Only a positive match satisfies a restrictive tag.
+    clause = clause .. ' AND (' .. reaches(sealer, false) .. ' OR NOT EXISTS (SELECT 1 FROM blue_mdt_record_tags rt JOIN blue_mdt_tags tag ON tag.id = rt.tag_id WHERE rt.record_type = ' .. bind(recordType) .. ' AND rt.record_id = ' .. alias .. '.record_id AND tag.acl IS NOT NULL AND NOT COALESCE(' .. aclMatch('tag.acl', true) .. ', 0)))'
     clause = clause .. require('server.core.categories').filter(a, recordType, alias, read, bind)
     return '(' .. clause .. ')', params
 end
@@ -382,6 +404,58 @@ function access.accessRights(subject, recordType, id)
     }
 end
 
+local function legacyDepartments(owner, listed)
+    local ids = listed or { owner }
+    if #ids == 0 then return false end
+    for _, id in ipairs(ids) do
+        local dept = departments.get(id)
+        if not dept or dept.roleBased then return false end
+    end
+    return true
+end
+
+local function sameDepartments(left, right)
+    if #(left or {}) ~= #(right or {}) then return false end
+    for _, id in ipairs(left or {}) do if not contains(right, id) then return false end end
+    return true
+end
+
+-- Custom records can include live defaults that this editor cannot remove.
+-- Dropping the threshold would open those department grants.
+local function canReplaceMinRank(env)
+    return env.acl.minRank ~= nil and records.accessAcl(env, nil).minRank == env.acl.minRank
+        and sameDepartments(env.acl.departments, records.accessAcl(env, env.acl).departments)
+end
+
+-- A missing field on an older client must never drop a threshold or add a
+-- department to it. Replacing it explicitly requires a valid named audience.
+local function editedAcl(env, input)
+    if input ~= nil and type(input) ~= 'table' then return nil end
+    local acl = records.accessAcl(env, input)
+    -- A role or department can disappear while the panel is open. An empty
+    -- list after validation must not silently select the whole owner instead.
+    local selected = input or env.acl
+    for _, key in ipairs({ 'departments', 'roles', 'people' }) do
+        local ids = selected[key]
+        if ids ~= nil and type(ids) ~= 'table' then return nil end
+        if ids and #ids > 0 and not acl[key] and not records.cleanAcl(selected)[key] then return nil end
+    end
+    if not input then return acl end
+    local previous = env.acl
+    if input.replaceMinRank ~= nil then
+        if input.replaceMinRank ~= previous.minRank or input.minRank ~= nil or acl.departments or not (acl.roles or acl.people) then return nil end
+        if not canReplaceMinRank(env) then return nil end
+        return acl
+    end
+    if previous.minRank == nil and input.minRank == nil then return acl end
+    if legacyDepartments(env.department, previous.departments) and legacyDepartments(env.department, acl.departments) then return acl end
+    if input.minRank ~= nil and (not acl.minRank or acl.minRank ~= previous.minRank) then return nil end
+    local stored = records.accessAcl(env, nil)
+    if not sameDepartments(stored.departments, acl.departments) then return nil end
+    acl.minRank = stored.minRank
+    return acl
+end
+
 ---Changes access with '<resource>.access'; '.seal' for every sealed ACL change, '.publish' to make public.
 ---@param subject integer|MdtActor
 ---@param recordType string
@@ -401,7 +475,8 @@ local function setAccessLocked(subject, recordType, id, input)
     if not rights.canEdit then return false, 'no_permission' end
 
     local visibility = records.VISIBILITY[input.visibility] and input.visibility or env.visibility
-    local acl = records.accessAcl(env, input.acl)
+    local acl = editedAcl(env, input.acl)
+    if not acl then return false, 'bad_request' end
 
     if (visibility == 'sealed' or env.visibility == 'sealed') and not rights.canSeal then return false, 'no_permission' end
     if visibility == 'public' and env.visibility ~= 'public' and not rights.canPublish then return false, 'no_permission' end
@@ -443,6 +518,7 @@ function access.describe(recordType, id)
     return {
         visibility = env.visibility,
         department = dept and { id = dept.id, name = dept.name, short = dept.short, colour = dept.colour } or nil,
+        canReplaceMinRank = canReplaceMinRank(env),
         author = env.author,
         acl = env.acl,
         tags = env.tags,

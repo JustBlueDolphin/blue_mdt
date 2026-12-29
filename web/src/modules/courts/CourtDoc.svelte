@@ -47,6 +47,7 @@
             delete payload.warrant
         }
         const result = await call('courts.updateDoc', payload)
+        if (result === false) throw new Error('Could not save the filing. Try again.')
         if (result.aclSkipped) toast('Saved. New parties need an access grant to read this document.', 'info')
     }, load, fail)
     const form = $derived(details.state.form)
@@ -190,7 +191,8 @@
                 </Card>
             </div>
             <div>
-                <Card title="Linked records" count={form.links.length}>
+                <Card title="Linked records" count={form.links.length + (doc.kind === 'warrant' && form.warrant &&
+                    !form.links.some(link => link.type === 'warrant' && String(link.id) === String(form.warrant.id)) ? 1 : 0)}>
                     {#if doc.kind === 'warrant'}
                         {#if editing && session.recordTypes.some((t) => t.name === 'warrant')}
                             <RecordPicker types={['warrant']} label="Warrant record" bind:value={form.warrant} onchange={details.save} />
@@ -199,9 +201,10 @@
                     {#if editing}
                         <RecordPicker multiple bind:value={form.links} placeholder="Reports, cases, evidence, laws…" onchange={details.save} />
                         {#if form.links.length > 20}<p class="text-sm text-danger">Keep up to 20 linked records.</p>{/if}
-                    {:else}
-                        {#each form.links as l (l.type + l.id)}<div class="row"><RefChip type={l.type} id={l.id} /></div>
-                        {:else}<p class="text-sm text-dim">No linked records.</p>{/each}
+                    {:else if form.links.length}
+                        {#each form.links as l (l.type + l.id)}<div class="row"><RefChip type={l.type} id={l.id} /></div>{/each}
+                    {:else if doc.kind !== 'warrant' || !form.warrant}
+                        <p class="text-sm text-dim">No linked records.</p>
                     {/if}
                 </Card>
                 <Card title="Hearings" count={doc.hearings.length} open={doc.hearings.length > 0}>

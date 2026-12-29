@@ -1,6 +1,7 @@
 <script>
     // Standard operating procedures. "To acknowledge" lists released versions the viewer has not acknowledged.
-    import { Button, Toggle } from '$kit'
+    import { Button } from '$kit'
+    import Toggle from '$lib/components/Toggle.svelte'
     import { call, onPush } from '$lib/api.js'
     import { ago } from '$lib/format.js'
     import { throttledReload } from '$lib/reload.js'

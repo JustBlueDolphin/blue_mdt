@@ -42,7 +42,7 @@
         padding: 2px 9px 2px 7px;
         border-radius: 6px;
         vertical-align: baseline;
-        background: #1c3854;
+        background: var(--chosen);
         color: var(--text);
         font-size: 0.95em;
         font-weight: 600;
@@ -61,7 +61,7 @@
     }
 
     .ref:hover:not(:disabled) {
-        background: #264a6d;
+        background: var(--neutral);
     }
 
     .ref:disabled {

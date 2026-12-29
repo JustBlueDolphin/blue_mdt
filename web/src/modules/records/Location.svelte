@@ -7,8 +7,7 @@
     import TextField from '$lib/components/TextField.svelte'
     import { recordError } from './common.js'
 
-    let { value = $bindable(''), disabled = false, onlocate } = $props()
-    let busy = $state(false)
+    let { value = $bindable(''), disabled = false, onlocate, busy = $bindable(false) } = $props()
     async function locate() {
         const before = value
         busy = true

@@ -1,5 +1,5 @@
 <script>
-    // A record's tags in their own box. It also puts the record's History and Access in the rail at the right.
+    // A record's tags in their own box. It also puts the record's History and Access in the MDT tools menu.
     //   <RecordTools type="report" id={report.id} bind:tags={report.tags} canEdit={report.can.tags} />
     import { getContext, untrack } from 'svelte'
     import { call, errorText } from '../api.js'

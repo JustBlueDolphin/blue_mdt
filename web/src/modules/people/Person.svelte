@@ -13,6 +13,7 @@
     import Badge from '$lib/components/Badge.svelte'
     import Card from '$lib/components/Card.svelte'
     import DataTable from '$lib/components/DataTable.svelte'
+    import Icon from '$lib/components/Icon.svelte'
     import ImageField from '$lib/components/ImageField.svelte'
     import LazyPage from '$lib/components/LazyPage.svelte'
     import RecordTools from '$lib/components/RecordTools.svelte'
@@ -28,6 +29,13 @@
 
     let { params = {}, tab } = $props()
 
+    const sections = [
+        ['overview', 'Overview', 'dashboard'],
+        ['identity', 'Identity', 'user'],
+        ['activity', 'Activity & notes', 'history'],
+        ['links', 'Linked records', 'folder'],
+    ]
+    let focus = $state('overview')
     let profile = $state(null)
     let medical = $state(null)
     let error = $state(null)
@@ -77,7 +85,7 @@
             if (type === 'report' && can('reports.view')) updateReports()
         })
         const stopVehicles = onPush('vehicles.changed', ({ type }) => {
-            if (type === 'vehicle' && can('people.vehicles')) updateVehicles()
+            if (type === 'vehicle' && profile?.can.vehicles && can('people.vehicles')) updateVehicles()
             if (type === 'bolo' && can('bolo.view')) updateAlerts()
         })
         return () => {
@@ -105,12 +113,15 @@
     })
 
     async function save(name, fields) {
+        if (busy || !profile) return false
         busy = true
         try {
-            await call(name, { id: profile.citizenid, ...fields })
+            if (await call(name, { id: profile.citizenid, ...fields }) === false) return false
             await load()
+            return true
         } catch (e) {
             toastError(e)
+            return false
         } finally {
             busy = false
         }
@@ -130,7 +141,7 @@
     const licences = $derived(profile ? [...new Set([...Object.keys(profile.licenses), ...Object.keys(profile.editable_licenses ?? {})])] : [])
 </script>
 
-<div class="page">
+<div class="page citizen-page">
     {#if error}
         <p class="text-sm text-danger">{error}</p>
         <div><Button onclick={load}>Try again</Button></div>
@@ -138,7 +149,7 @@
         <p class="text-sm text-dim">Loading…</p>
     {:else}
         <header class="card head">
-            <Avatar src={profile.photo} name={profile.name} size={52} />
+            <Avatar src={profile.photo} name={profile.name} size={54} />
             <div class="min-w-0 flex-1">
                 <h1 class="truncate">{profile.name}</h1>
                 <div class="facts">
@@ -149,19 +160,25 @@
                 </div>
             </div>
             <div class="flex flex-wrap gap-2">
-                {#if can('reports.create') && can('reports.edit')}<Button variant="subtle" onclick={() => (form = 'report')}>New report</Button>{/if}
+                {#if can('reports.create') && can('reports.edit')}<Button variant="subtle" onclick={() => (form = 'report')}><Icon name="file" size={16} />New report</Button>{/if}
                 {#if can('bolo.create')}<Button variant="subtle" onclick={() => (form = 'bolo')}>New BOLO</Button>{/if}
                 {#if profile.can.warrant || profile.can.askWarrant}<Button variant="subtle" onclick={() => (form = 'warrant')}>New warrant</Button>{/if}
-                {#if !website && profile.can.sentence}<Button onclick={() => (form = 'sentence')}>Record sentence</Button>{/if}
+                {#if !website && profile.can.sentence}<Button onclick={() => (form = 'sentence')}><Icon name="gavel" size={16} />Record sentence</Button>{/if}
             </div>
         </header>
 
         <Alerts bolos={profile.alerts.bolos} />
 
-        <div class="cols">
-            <div>
-                <Card title="Identity">
-                    <ImageField label="Mugshot" size={104} purpose="person.mugshot" value={profile.photo} disabled={!profile.can.edit || busy} onchange={(photo) => save('people.photo', { photo: photo ?? '' })} />
+        <nav class="file-focus" aria-label="Citizen sections">
+            {#each sections as [key, label, icon] (key)}
+                <button type="button" aria-pressed={focus === key} onclick={() => (focus = key)}><Icon name={icon} size={16} />{label}</button>
+            {/each}
+        </nav>
+
+        <div class="cols citizen-sections" data-focus={focus}>
+            <div class="citizen-identity">
+                <Card title="Identity" class="person-identity">
+                    <ImageField label="Mugshot" size={108} purpose="person.mugshot" value={profile.photo} disabled={!profile.can.edit || busy} onchange={(photo) => save('people.photo', { photo: photo ?? '' })} />
                     <dl class="values">
                         {#each facts as [label, value] (label)}<div><dt>{label}</dt><dd>{value ?? 'Unknown'}</dd></div>{/each}
                     </dl>
@@ -188,14 +205,14 @@
                 <RecordTools type="person" id={profile.citizenid} bind:tags={profile.tags} canEdit={profile.can.access} access={profile.can.access} />
             </div>
 
-            <div>
+            <div class="citizen-activity">
                 <Timeline id={profile.citizenid} refresh={refresh + registrations + reports} />
                 <Card title="Notes" class="fill">
                     <LazyPage load={loadEditor} owner={tab.key} doc="person.notes" id={profile.citizenid} readonly={!profile.can.edit} minHeight={180} class="flex-1" placeholder="What other officers should know. # links records." />
                 </Card>
             </div>
 
-            <div>
+            <div class="citizen-links">
                 {#if can('warrants.view')}<History id={profile.citizenid} kind="warrant" {refresh} />{/if}
                 {#if profile.outstanding?.length}
                     <Card title="Unpaid fines" count={profile.outstanding.length}>
@@ -209,7 +226,7 @@
                 {/if}
                 {#if can('sentences.view')}<History id={profile.citizenid} kind="sentence" {refresh} />{/if}
 
-                {#if can('people.vehicles')}
+                {#if profile.can.vehicles && can('people.vehicles')}
                     <DataTable title="Vehicles" perPage={5} key={`${profile.citizenid}:${registrations}`} columns={[{ key: 'plate' }]} load={(p) => call('people.vehicles', { ...p, id: profile.citizenid })} rowKey="vin"
                         onrowclick={can('vehicle.view') ? (row) => open('vehicle', { plate: row.plate }) : null} empty="No registered vehicles.">
                         {#snippet cell(row)}
@@ -224,7 +241,7 @@
                     </DataTable>
                 {/if}
 
-                {#if can('people.properties')}
+                {#if profile.can.properties && can('people.properties')}
                     <DataTable title="Properties" perPage={5} key={profile.citizenid} columns={[{ key: 'property_name' }]} load={(p) => call('people.properties', { ...p, id: profile.citizenid })} empty="No owned properties.">
                         {#snippet cell(row)}
                             <p class="truncate font-semibold">{row.property_name ?? 'Property'}</p>

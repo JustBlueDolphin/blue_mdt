@@ -1,6 +1,7 @@
 <script>
     import { onMount } from 'svelte'
-    import { Button, Toggle } from '$kit'
+    import { Button } from '$kit'
+    import Toggle from '$lib/components/Toggle.svelte'
     import { call, errorText } from '$lib/api.js'
     import { session } from '$lib/session.svelte.js'
     import Card from '$lib/components/Card.svelte'

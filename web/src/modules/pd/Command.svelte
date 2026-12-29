@@ -26,6 +26,10 @@
     let { tab } = $props()
     const home = $derived(trainingDepartment())
     const department = $derived(home?.id)
+    const service = $derived(home?.type)
+    const viewer = $derived(session.me?.citizenid)
+    const job = $derived(session.me?.job)
+    const grade = $derived(session.me?.grade)
     const police = $derived(home?.type === 'police')
     const title = $derived(police ? 'PD Command' : 'Department training')
     const sections = [{ value: 'personnel', label: 'Personnel' }, { value: 'catalog', label: 'Certifications' },
@@ -80,6 +84,15 @@
         if (listNode) listNode.scrollTop = 0
     }
     function edit(kind, item = null, draft = null) { dialog = { kind, item, draft } }
+    function canContinue(next) {
+        if (!dialog) return true
+        const { kind, item } = dialog
+        const required = { hire: 'hire', pay: 'pay', employment: 'employment', catalog: 'manage',
+            training: 'train', complete: 'train', grant: 'assign', remove: 'assign' }
+        if (!next.can[required[kind] ?? 'certify']) return false
+        if (kind === 'enrol') return next.catalog.some(c => c.id === item.id && c.rankLimit && !c.archived)
+        return !item?.file || next.rows.some(row => row.citizenid === item.file.member.citizenid)
+    }
     function switchPage(next) {
         page = next
         if (listNode) listNode.scrollTop = 0
@@ -96,11 +109,16 @@
         untrack(() => personnel('all', null, link.citizenid))
     })
     $effect(() => {
+        // A policy refresh can replace the session object without changing this desk.
+        // Keep a draft for the same officer and job until the refreshed rights are known.
         department
-        session.me?.citizenid
-        session.policyGeneration
+        service
+        viewer
+        job
+        grade
         data = dialog = updated = null
     })
+    $effect(() => { session.policyGeneration; updated = null })
     $effect(() => {
         if (!visible || !department) return
         revision
@@ -116,6 +134,7 @@
                 return
             }
             error = null
+            if (!canContinue(next)) dialog = null
             data = next
             if (!next.rows.some(row => row.citizenid === selected)) {
                 selected = next.rows[0]?.citizenid ?? null
@@ -222,7 +241,7 @@
                 {#if data.rows.length > 1}
                     <select class="pick-officer h-9 w-full min-w-0 px-2 text-sm" aria-label={police ? 'Choose officer' : 'Choose member'} data-no-draft bind:value={selected}>
                         {#each data.rows as officer (officer.citizenid)}
-                            <option value={officer.citizenid}>{officer.name} · {officer.specialtyTitle ? officer.specialtyTitle + ' · ' : ''}{officer.callsign || officer.citizenid} · {officer.jobTitle || officer.role}{officer.expired ? ' · Expired' : officer.due ? ' · Due' : officer.followup ? ' · Follow-up' : ''}</option>
+                            <option value={officer.citizenid}>{officer.name} · {officer.specialtyTitle ? officer.specialtyTitle + ' · ' : ''}{officer.callsign || officer.citizenid}{officer.jobTitle ? ' · ' + officer.jobTitle : ''}{officer.expired ? ' · Expired' : officer.due ? ' · Due' : officer.followup ? ' · Follow-up' : ''}</option>
                         {/each}
                     </select>
                 {/if}
@@ -235,7 +254,7 @@
                                 {#if officer.specialtyTitle}<span class="block truncate text-[13px] font-semibold text-muted">{officer.specialtyTitle}</span>{/if}
                                 <span class="sub">
                                     <span class:online={officer.online && officer.status !== 'offduty'}>{officer.callsign || officer.citizenid}</span>
-                                    <span>{officer.jobTitle || officer.role}</span>
+                                    {#if officer.jobTitle}<span>{officer.jobTitle}</span>{/if}
                                 </span>
                             </span>
                             {#if officer.expired}
@@ -275,7 +294,8 @@
     {:else if police && (dialog?.kind === 'hire' || dialog?.kind === 'employment')}
         <Employment {department} citizenid={dialog.item?.file.member.citizenid}
             onclose={() => dialog = null}
-            onroles={dialog.item?.reviewRoles ? () => { dialog.item.reviewRoles(); dialog = null } : null}
+            onroles={data?.can.assign && dialog.item?.reviewRoles && selected === dialog.item.file.member.citizenid
+                ? () => { dialog.item.reviewRoles(); dialog = null } : null}
             onsaved={({ action, citizenid }) => {
                 dialog = null
                 if (action === 'fire') personnel()

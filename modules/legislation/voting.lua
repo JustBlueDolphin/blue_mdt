@@ -127,25 +127,57 @@ return function(shared)
         return result
     end
 
-    ---Who may vote, fixed when the vote opens: the named people, or every member at or above the role's rank.
-    local function electorateOf(voters)
-        if voters.mode == 'role' then
-            local role = voters.role and mdt.directory.role(voters.role)
-            if not role then return nil, 'no_voters' end
-            local found, err = mdt.members.of({ role.department })
-            if err then return nil, err end
-            local out = {}
-            for cid, member in pairs(found) do
-                for _, m in ipairs(member.memberships) do
-                    if m.department == role.department and m.rank >= role.rank then out[#out + 1] = cid; break end
-                end
+    -- This snapshot includes offline members and every qualifying role. The
+    -- live bill and permission checks still apply to each ballot.
+    local function eligible(dept, role, membership)
+        if not dept.roleBased then return role and membership.rank >= role.rank end
+        local held = membership.roles
+        if not held then return false end
+        if role then return held[role.id] == true end
+
+        local granted = dept.everyone and dept.everyone['bills.vote']
+        for _, r in ipairs(dept.roles) do
+            if held[r.id] then
+                local effect = r.effective['bills.vote']
+                if effect == false then return false end
+                if effect or r.admin then granted = true end
             end
-            table.sort(out)
-            while #out > MAX_VOTERS do out[#out] = nil end
-            return #out > 0 and out or nil, #out == 0 and 'no_voters' or nil
         end
-        local people = voters.people or {}
-        return #people > 0 and people or nil, #people == 0 and 'no_voters' or nil
+        return granted == true
+    end
+
+    local function electorateOf(bill)
+        local input = validate.json(bill.voters, {})
+        local role, dept
+        if type(input) == 'table' and input.mode == 'permission' then
+            -- This mode is written only by handover. A draft cannot specify a
+            -- department or permission, even if a client submits those fields.
+            local env = bill.origin and mdt.records.envelope('bill', bill.id)
+            dept = env and mdt.directory.get(env.department)
+            if not dept or not dept.roleBased or not shared.COURT[dept.type] or input.department ~= dept.id then return nil, 'no_voters' end
+        else
+            local voters = cleanVoters(input)
+            if voters.mode == 'people' then
+                if #voters.people == 0 then return nil, 'no_voters' end
+                return voters.people
+            end
+            role = voters.role and mdt.directory.role(voters.role)
+            dept = role and mdt.directory.get(role.department)
+            if not dept then return nil, 'no_voters' end
+        end
+
+        local found, err = mdt.members.of({ dept.id }, nil, dept.roleBased)
+        if err then return nil, err end
+        local out = {}
+        for cid, member in pairs(found) do
+            for _, m in ipairs(member.memberships) do
+                if m.department == dept.id and eligible(dept, role, m) then out[#out + 1] = cid; break end
+            end
+        end
+        if #out == 0 then return nil, 'no_voters' end
+        table.sort(out)
+        while #out > MAX_VOTERS do out[#out] = nil end
+        return out
     end
 
 
@@ -165,7 +197,7 @@ return function(shared)
             bill = loadBill(id)
             if not bill or bill.status ~= from then return nil, 'bad_status' end
             local reason
-            list, reason = electorateOf(cleanVoters(validate.json(bill.voters, {})))
+            list, reason = electorateOf(bill)
             if not list then return nil, reason end
             if not mdt.docs.canRead(a, mdt.docs.type('legislation.bill'), id) then return nil, 'restricted' end
             local html = mdt.docs.html(a, 'legislation.bill', id)

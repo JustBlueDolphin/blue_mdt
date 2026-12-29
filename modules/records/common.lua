@@ -12,23 +12,59 @@ function common.newId()
     return validate.id(MySQL.scalar.await('SELECT UUID()'))
 end
 
--- A report's content (title, fields, people, charges, evidence links, body) changes only while it is a
--- draft or returned. Submitting freezes it for review; approval keeps it frozen until an explicit reopen.
--- Tags, access and case membership are not content and stay changeable (README, "Approval lock").
-local OPEN <const> = { draft = true, returned = true }
+-- Police reports have two editable stages. Other owners retain the submission and approval locks.
+-- Keep old review stamps and stored values intact until an editor explicitly changes the stage.
+local POLICE_STATUS <const> = { submitted = 'draft', returned = 'draft', approved = 'published' }
+
+---Use the report's owner even when the viewer has access through a different department.
+---@param status string
+---@param department integer?
+---@return string status
+---@return boolean direct
+function common.reportState(status, department)
+    local owner = department and mdt.directory.get(department)
+    local direct = owner ~= nil and owner.type == 'police'
+    return direct and POLICE_STATUS[status] or status, direct
+end
+
+-- SQL equivalent for filters and counts before paging. x is the report and r is its access envelope.
+common.directReportSQL = [[EXISTS (SELECT 1 FROM blue_mdt_departments owner_dept
+    WHERE owner_dept.id = r.department_id AND owner_dept.type = 'police')]]
+common.reportStatusSQL = '(CASE WHEN ' .. common.directReportSQL .. [[ THEN CASE x.status
+    WHEN 'approved' THEN 'published' WHEN 'submitted' THEN 'draft' WHEN 'returned' THEN 'draft'
+    ELSE x.status END ELSE x.status END)]]
+
+---Reports this viewer can approve. The caller also applies the normal reports.view policy.
+function common.reviewable(a)
+    local policy, values = mdt.sqlFilter(a, 'reports.approve', 'report', 'r')
+    table.insert(values, 1, a.citizenid)
+    return "x.status = 'submitted' AND NOT " .. common.directReportSQL .. " AND x.author <> ? AND (" .. policy .. ")", values
+end
 
 ---@param status string?
+---@param direct boolean
 ---@return boolean
-function common.reportOpen(status) return OPEN[status] == true end
+function common.reportOpen(status, direct)
+    return status == 'draft' or status == (direct and 'published' or 'returned')
+end
+
+---Reread the status inside the checked mutation, or while checking live document and link rights.
+function common.liveReport(id, env)
+    local status = MySQL.scalar.await('SELECT status FROM blue_mdt_reports WHERE id = ?', { id })
+    if not status then return end
+    env = env or mdt.records.envelope('report', id)
+    if env then return common.reportState(status, env.department) end
+end
 
 ---The one guard for every report content change. Reads the live status.
 ---@param id string
+---@param env table?
 ---@return boolean ok
 ---@return string? error
-function common.reportContent(id)
-    local status = MySQL.scalar.await('SELECT status FROM blue_mdt_reports WHERE id = ?', { id })
+function common.reportContent(id, env)
+    local status, direct = common.liveReport(id, env)
     if not status then return false, 'not_found' end
-    if not OPEN[status] then return false, 'report_locked' end
+    if not common.reportOpen(status, direct) then return false, 'report_locked' end
     return true
 end
 
@@ -133,6 +169,7 @@ function common.page(a, spec)
         local env = envelopes[row.id]
         row.visibility = env and env.visibility or 'internal'
         row.tags = env and env.tags or {}
+        if spec.type == 'report' then row.status, row.direct = common.reportState(row.status, row.department_id) end
         row.department = common.department(row.department_id)
         row.department_id = nil
     end
@@ -156,7 +193,18 @@ end
 ---@return table[]
 function common.visible(a, perm, recordType, rows)
     if #rows == 0 then return rows end
-    return mdt.filter(a, perm, recordType, rows)
+    rows = mdt.filter(a, perm, recordType, rows)
+    if recordType == 'report' and #rows > 0 then
+        -- The policy filter has already batched and cached these envelopes.
+        local ids = {}
+        for i, row in ipairs(rows) do ids[i] = row.id end
+        local envelopes = mdt.records.envelopes(recordType, ids)
+        for _, row in ipairs(rows) do
+            local env = envelopes[row.id]
+            row.status, row.direct = common.reportState(row.status, env and env.department)
+        end
+    end
+    return rows
 end
 
 ---Pushes "this record changed" to open MDTs whose viewer may read this record. Ids only: pages reload.

@@ -68,13 +68,18 @@ function units.saveProfile(citizenid, fields, check)
     end)
 end
 
----The highest role a member holds in a department, for display.
+---Show a person's job title on duty. Permission role names stay in access management.
 ---@param a MdtActor
 ---@param deptId integer?
 ---@return string?
 function units.rankName(a, deptId)
     local m = deptId and a.memberships[deptId]
     if not m then return nil end
+    local dept = departments.get(deptId)
+    if dept and dept.roleBased then
+        if m.viaJob and a.gradeLabel and a.gradeLabel ~= '' then return a.gradeLabel end
+        return dept.short
+    end
 
     local best
 

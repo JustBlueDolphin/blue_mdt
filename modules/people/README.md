@@ -16,11 +16,11 @@ description of what may be searched. A request needs a reason. The signature sta
 **My warrants** shows recent requests and decisions. **Warrants to sign** excludes the viewer's own
 requests. A refusal needs a reason. The requesting department can withdraw a request or ask again.
 
-`warrants.request` defaults to police and DOJ rank 1. It allows requests and service of visible open warrants.
+Fresh police and DOJ departments grant `warrants.request` to **Supervisor**. It allows requests and service of visible open warrants.
 `warrants.create` grants direct issue and allows a different authorised officer in the owning department to
 sign. A DOJ holder can decide another department's request with read access. To require judge sign-off for
 ordinary police roles, remove their `warrants.create` grants under Management → Permissions and leave
-`warrants.request`. Review inherited admin rights separately. Migration 005 stores the search scope,
+`warrants.request`. Check **Everyone**, the officer’s other roles and department administrator access as well. Migration 005 stores the search scope,
 request details, source report and decision.
 
 **Arrest on this warrant** adds the suspect and the charges to a new report before marking the warrant
@@ -29,7 +29,7 @@ Check the charges and warrant status before marking it served manually. A search
 
 ## Expungement orders
 
-Open a citizen’s **Arrests and sentences**, choose the sentence and select **Expunge sentence** under **Judicial order**. Enter the order or reason, up to 500 characters. An on-duty member of the primary justice department needs an active job there, `sentences.expunge`, `sentences.view`, `people.view` and access to both records. There is no rank preset for expungement. As elsewhere, department administrators receive their department’s permissions unless explicitly denied. A police administrator or secondary justice membership alone does not qualify.
+Open a citizen’s **Arrests and sentences**, choose the sentence and select **Expunge sentence** under **Judicial order**. Enter the order or reason, up to 500 characters. An on-duty member of the primary justice department needs an active job there, `sentences.expunge`, `sentences.view`, `people.view` and access to both records. Expungement has no initial direct grant. As elsewhere, department administrators receive their department’s permissions unless explicitly denied. A police administrator or secondary justice membership alone does not qualify.
 
 The court can act only after the final fine has been paid, waived or reduced to zero, any account deposit has been resolved, and custody has ended. An applied jail term requires a verified zero remaining time in the server’s `xt_prison` record. If the provider or its record is missing, verification fails closed. Zero-term sentences work without the prison provider. An order never applies, forgives or refunds a payment and never releases a person.
 
@@ -84,7 +84,7 @@ If a deposit is uncertain, check its reference with the receiving account. Missi
 
 ## Custody and notifications
 
-- `people.custody` (police/DOJ rank 0 by default, steward-scoped like the other people.* views): the profile shows prison time left (xt-prison: live `jailTime` state when online, `xt_prison` table when offline; Unknown when xt-prison is stopped) and the qbx_police ankle monitor (`metadata.tracker`). Live location stays with qbx_police's command.
+- `people.custody` (the police and DOJ base roles in fresh departments, steward-scoped like the other people.* views): the profile shows prison time left (xt-prison: live `jailTime` state when online, `xt_prison` table when offline; Unknown when xt-prison is stopped) and the qbx_police ankle monitor (`metadata.tracker`). Live location stays with qbx_police's command.
 - Properties list key holders (qbx_properties `keyholders`, behind `people.properties`). A holder is named only when the viewer may view that person; others are counted as restricted.
 - Warrant issue/resolve and new sentences call the announce bus (`modules/announce`), which applies department choice and visibility. Retried requests announce nothing.
 

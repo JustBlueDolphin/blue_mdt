@@ -13,9 +13,14 @@ export function localLayout(key, server) {
     return server ?? {}
 }
 
-export function snapshot(router, savedAt) {
+// The browser shares open records with the tablet, but only the in-game UI
+// can be docked. Saving a web tab must not reset the in-game preference.
+export const docked = layout => !website && layout?.dock === true
+
+export function snapshot(router, savedAt, savedLayout) {
     return {
-        savedAt, active: router.active, reading: router.reading, dock: router.dock,
+        savedAt, active: router.active, reading: router.reading,
+        dock: website ? savedLayout?.dock === true : router.dock,
         tabs: router.tabs.map(({ page, params, pinned }) => ({ page, params, pinned: !!pinned })),
         recent: router.recent.map(({ type, id }) => ({ type, id })),
     }

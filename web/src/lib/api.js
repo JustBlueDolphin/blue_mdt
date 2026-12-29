@@ -17,6 +17,7 @@ const MESSAGES = {
     too_large: 'That is too large.',
     memory_limit: 'The server is full right now.',
     bad_update: 'The server refused a change.',
+    snapshot_unavailable: 'The document could not be saved. Keep this tab open and try again.',
     read_only: 'This document is read only now.',
     session_changed: 'Your MDT session changed. Try again.',
     room_limit: 'Too many documents are open.',

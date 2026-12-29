@@ -6,4 +6,4 @@
     let { value } = $props()
 </script>
 
-<Badge status={status(value)} />
+<span class="unit-state" data-radio={value}><Badge status={status(value)} /></span>

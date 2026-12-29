@@ -9,15 +9,14 @@ return {
         citizenids = {},
     },
 
-    -- Initial seeding: a department is created for every qbx job of these types, with one role per grade.
+    -- New departments get one automatic base role. Assign Supervisor and Command to people.
     -- Completed job seeds are left alone; incomplete jobs resume on startup. Later edits belong in the MDT.
     seed = {
         jobOverrides = { lawyer = 'lawyer', judge = 'doj' },
         jobTypes = { leo = 'police', doj = 'doj', ems = 'ems', gov = 'civil' },
         colours = { police = '#1971c2', bcso = '#a0782c', sasp = '#2f9e44', judge = '#7048e8', lawyer = '#495057', ambulance = '#e03131', cityhall = '#b08900', hospital = '#0c8599' },
         shortCodes = { police = 'LSPD', bcso = 'BCSO', sasp = 'SASP', judge = 'DOJ', lawyer = 'LAW', ambulance = 'EMS', cityhall = 'CITY', hospital = 'PILLBOX' },
-        -- The top grade of a job (isboss) gets an admin role: every permission in its department.
-        bossIsAdmin = true,
+        -- Qbox grades and boss status do not confer MDT administration.
     },
 
     -- Whole dollars per Qbox paycheck. Runtime overrides never rewrite shared/jobs.lua.

@@ -146,6 +146,15 @@ mdt.callback('people.timeline', { perm = 'people.view', read = true }, function(
     if not allowed(a, 'people.view', 'person', row.citizenid) then return nil, 'no_permission' end
     return events
 end)
+local function mayCreate(a, perm, options)
+    if not mdt.can(a, perm, nil, options) then return false end
+    if a.superadmin then return true end
+    -- Match the primary department that will own the new record.
+    if not mdt.access.isSteward('person', a.primary) then return false end
+    for _, department in ipairs(mdt.granting(a, perm)) do if department == a.primary then return true end end
+    return false
+end
+
 mdt.callback('people.profile', { perm = 'people.view', read = true }, function(a, data)
     local row, err = person(a, data.id)
     if not row then return nil, err end
@@ -195,7 +204,7 @@ mdt.callback('people.profile', { perm = 'people.view', read = true }, function(a
     local photo = MySQL.scalar.await('SELECT photo FROM blue_mdt_people_profiles WHERE citizenid=?', { row.citizenid })
     local env = mdt.records.envelope('person', row.citizenid)
     if not allowed(a, 'people.view', 'person', row.citizenid) then return nil, 'no_permission' end
-    local files = a.superadmin or mdt.access.isSteward('person', a.primary)
+    local silent = { silent = true }
     return { citizenid = row.citizenid, name = name(row), dob = info.birthdate,
         gender = info.gender == 0 and 'Male' or info.gender == 1 and 'Female' or 'Unspecified', phone = info.phone, phone_source = phoneSource, alerts = alerts, outstanding = outstanding, loans = loans,
         fingerprint = allowed(a, 'people.fingerprints', 'person', row.citizenid) and metadata.fingerprint or nil, job = job.label or job.name,
@@ -203,11 +212,15 @@ mdt.callback('people.profile', { perm = 'people.view', read = true }, function(a
         photo = photo, tags = env and env.tags or {}, visibility = env and env.visibility,
         custody = custody and allowed(a, 'people.custody', 'person', row.citizenid) and custody or nil,
         can = { fingerprints = allowed(a, 'people.fingerprints', 'person', row.citizenid, true), licensesView = allowed(a, 'people.licenses_view', 'person', row.citizenid, true),
+            vehicles = allowed(a, 'people.vehicles', 'person', row.citizenid, true),
+            properties = allowed(a, 'people.properties', 'person', row.citizenid, true),
             edit = allowed(a, 'people.edit', 'person', row.citizenid, true),
             licenses = allowed(a, 'people.licenses', 'person', row.citizenid, true) and allowed(a, 'people.edit', 'person', row.citizenid, true),
             access = allowed(a, 'people.access', 'person', row.citizenid, true),
-            warrant = files and mdt.can(a, 'warrants.create', nil, { silent = true }),
-            askWarrant = files and mdt.can(a, 'warrants.request', nil, { silent = true }), sentence = files and mdt.can(a, 'sentences.create', nil, { silent = true }), reduce = files and mdt.can(a, 'sentences.reduce', nil, { silent = true }) } }
+            warrant = mayCreate(a, 'warrants.create', silent),
+            askWarrant = mayCreate(a, 'warrants.request', silent),
+            sentence = mayCreate(a, 'sentences.create', silent),
+            reduce = mayCreate(a, 'sentences.reduce', silent) } }
 end)
 mdt.callback('people.photo', { perm = 'people.edit' }, function(a, data)
     local row, err = person(a, data.id, 'people.edit')
@@ -376,14 +389,6 @@ local function charges(raw, link)
     return rows, fine, jail, points
 end
 local function uuid() return MySQL.scalar.await('SELECT UUID()') end
-local function mayCreate(a, perm)
-    if not mdt.can(a, perm) then return false end
-    if a.superadmin then return true end
-    -- The boss of every department holds all rights there: only police and justice sentence people.
-    if not mdt.access.isSteward('person', a.primary) then return false end
-    for _, department in ipairs(mdt.granting(a, perm)) do if department == a.primary then return true end end
-    return false
-end
 local function columns(kind, alias)
     local p = alias and alias .. '.' or ''
     local out = p .. 'id,' .. p .. 'citizenid,' .. p .. 'title,' .. p .. 'charges,UNIX_TIMESTAMP(' .. p .. 'created_at) AS created_at'

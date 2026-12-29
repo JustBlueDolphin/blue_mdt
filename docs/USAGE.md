@@ -1,25 +1,28 @@
-# Working a shift in blue_mdt
+# Working a shift in Watch MDT
 
 **Made with AI** for the Blue-Box MDT. Third-party projects retain their own credits.
 
-[Installation](QUICKSTART.md) · [Feature coverage](FEATURES.md) · [Department guide](DEPARTMENTS.md) · [Back to the README](../README.md)
+[Installation](../README.md#install) · [Feature coverage](FEATURES.md) · [Department guide](DEPARTMENTS.md) · [Back to the README](../README.md)
 
-For browser access, select **Browser access** on the right of the in-game MDT and enter the code at the displayed address. This option appears only on servers with the [optional website](BROWSER.md) enabled. In a browser, drop a JPEG, PNG or WebP onto an editable photo field, check the preview and choose **Upload image**. Use **Sign out** when finished.
+For browser access, open **MDT tools → Browser access** in game and enter the code at the displayed address. This option appears only on servers with the [optional website](BROWSER.md) enabled. In a browser, drop a JPEG, PNG or WebP onto an editable photo field, check the preview and choose **Upload image**. Use **MDT tools → Sign out** when finished.
 
 ## Get oriented
 
-Choose the job you are working in Qbox and go on duty. Open **F11** or `/mdt`. Check the name and callsign in the top right. Read any required notice. Signing records your character and the version you read. The workspace is available when there are no outstanding required notices. You can still close the MDT.
+Choose your Qbox job and go on duty. Open **Watch MDT** with **F11** or `/mdt`. Check your character and callsign. Read and sign any required notices before starting work. Signing records your character and the version you read. You can still close the MDT.
 
 | To do this | Use |
 | --- | --- |
-| Show the pages you can open | **Menu** or **M** and choose a section |
-| Search across the MDT | **Ctrl+K** or **Search**. Try a name, phone number, plate, law, tag name or application title. Use `@Reyes` for a person, `#2041` for a record or `>new` for an action. |
+| Browse available pages | Open the hamburger **Menu** on the charcoal and amber top bar or press **M**. Choose a section. |
+| Change your callsign | Select your name or **Menu → Department → My profile**. Edit **Callsign** and choose **Save** if permitted. |
+| Check duty and units | Use **Dashboard → Units on duty** to filter active units. **Department → Roster** also shows duty information. |
+| Search across the MDT | Select **Search** beside the tabs or press **Ctrl+K**. Pick a result from the dropdown. Try a name, phone number, plate, law, tag or form title. Use `@Reyes` for a person, `#2041` for a record or `>new` for an action. |
 | Search the current list | **/**. Use its status, type, date or department filters where available. |
 | Start a new item where supported | **N** |
 | Keep work nearby | Drag a tab to its new position. Pin with **Alt+P** or the pin icon. |
-| Change tabs | **Ctrl+Tab** or **Ctrl+Shift+Tab**. Close a tab with **Ctrl+W**. |
+| Change tabs | In FiveM use **Ctrl+Tab** or **Ctrl+Shift+Tab**. Close a tab with **Ctrl+W**. |
 | Revisit a file | Mouse Back and Forward buttons or **Alt+Left** and **Alt+Right** |
-| Review shortcuts | **?** outside an input |
+| Review shortcuts | **?** outside an input, or **MDT tools → Shortcuts** |
+| Check a record’s audience | Open the record, then **MDT tools → Access** when available. |
 
 If a page is missing, check duty, the selected Qbox job, its department, your role and the enabled modules. Some jobs can read a shared record without being able to change it. Selecting a department in the directory does not switch your active job.
 
@@ -35,10 +38,14 @@ Use **Take photo** on a staff profile, mugshot, evidence item, case or court fil
 2. In **Citizens**, verify the citizen ID before writing. Open warrants are first in **Warrants**. A medical alert under **Identity** contains only information released to the viewer. The clinical file has separate access controls.
 3. Open **New report** from the citizen or the vehicle to preserve the link. Alternatively, start **Reports → Traffic stop**. Choose a report type, title and location. Append a template if useful. Add the involved people with the correct roles and attach evidence. Record charges against the correct suspect. Link related reports through a case. Check the evidence history when changing custody.
 4. If authority is needed, use the warrant action on the relevant person or report. Check the subject, grounds, search scope if applicable and duration. Request review if you cannot issue it directly. A separate authorised reviewer signs or returns a request. Reopen the same request to correct it. Serve or withdraw an open warrant when the circumstances change.
-5. Submit the report. The reviewing supervisor opens the queue, reads the evidence and either returns it with instructions or approves it. Check the originating report again after a correction. A returned report keeps its history.
+5. Check the owning department. For a **police report**, choose **Save draft** while working. Authorised staff can see it as **Draft**. Choose **Publish** when finished. No supervisor approval is needed. For a **non-police report**, choose **Submit** for review. A reviewer can return it with instructions or approve another author’s report.
 6. For a processed suspect, use **Record sentence** on that suspect. Check each charge, count, participation and amounts. Choose the authorised deal or reduction and review the totals. **Mark as processed** writes the sentence. Reopen the receipt to check collection and custody outcomes before retrying anything. A pending or uncertain provider result needs review. Never collect the fine again just because a page reloaded.
 
-A report can have several suspects. Finish one person and check their name and receipt before selecting the next. The direct citizen form is for an entry without a linked booking. See [Plea deals and suspect processing](../modules/people/NEGOTIATIONS.md) for the precise calculation, required grants and limits on combining reductions.
+To find another officer’s draft, open **Menu → Records → Reports**, turn off **Only mine** and change **All statuses** to **Draft**.
+
+On a published police report, **Save changes** keeps it **Published**. **Revert to draft** marks it unfinished. To delete a police report, you need deletion permission and the report must be in **Draft**. Every stage keeps the same access list, category limits, sharing, seals and public visibility. To change the audience, use the record’s access settings.
+
+A report can have several suspects. Check each person’s name and receipt before selecting the next. The direct citizen form is for an entry without a linked booking. See [Plea deals and suspect processing](../modules/people/NEGOTIATIONS.md) for required grants and limits on combining reductions.
 
 ### Locate an existing incident
 
@@ -48,10 +55,11 @@ On stock Qbox, **Vehicles** supports a read-only lookup of an unambiguous regist
 
 ## Roster, personnel and specialists
 
-Open **Roster** for the shared Department of Public Safety directory. Find a person by name, ID or callsign. Filter by your own department or another visible service. Open the profile and use the available actions to change staff details. Changes use the same department and rank checks whichever directory view you used. A shared roster entry gives no access to another department's private training history.
+Open **Roster** for the shared Department of Public Safety directory. Find a person by name, ID or callsign. Filter by your own department or another visible service. Open the profile and use the available actions to change staff details. The same department and permission checks apply in every directory view. A shared roster entry gives no access to another department's private training history.
 
 - **Police command** can use **PD Command → Personnel**. **Hire officer** sends a nearby candidate an offer. They must be within 10 metres in the same routing bucket and accept within 45 seconds. A hire starts at Qbox grade 0. Someone with an existing job can keep it and choose police when ready. A full job list blocks the offer.
-- **Employment** handles promotion, demotion and dismissal. Verify the target, current job and grade, select the permitted action, enter a reason and read the confirmation. Qbox seniority, MDT rank and boss or business authority all apply. A manual MDT role alone cannot change employment.
+- **Employment** handles promotion, demotion and dismissal. Verify the target, current job and grade, select the permitted action, enter a reason and read the confirmation. The server checks Qbox seniority, boss or business authority and the relevant MDT permission. Review role assignments separately when duties change.
+- When an employee leaves one of several jobs, open **Roster → List → Edit → Department roles**. Uncheck the role, choose the departing job and save. Their other jobs keep the assignment. Use **Management → Roles → Individual assignments** to review all jobs or remove an unrestricted grant.
 - **Ranks and pay** changes the name or whole-dollar amount of an existing eligible police grade. Check the amount per paycheck, the affected grade and the reason before saving. Qbox pays employees. Restore overrides before removing the resource. An MDT role's name and permissions are managed separately.
 - **Department training** gives non-police services their own personnel history and catalogue. In **Certifications**, create a certificate, set its validity and optionally enable unit ranks. Issue it from the employee's file. Leads can change lower ranks within their own unit if authorised. Police starter units cover Speed, FTO, SWAT and Detective. A person can lead one unit and be a trainee in another. The department grade stays unchanged.
 - **Guide** shows optional rank, certification and callsign references. Adapt them to your service before saving a certification or report template. Reading a suggested ladder changes no employee's grade.
@@ -64,7 +72,7 @@ See [Department management and training](../modules/pd/README.md) for restrictio
 2. To start a stay, select **Intensive care → Admit to ICU**, give a reason and confirm. The dashboard shows up to six current admissions visible to you. **Medical → ICU** opens the full list. Select a name to continue the handoff.
 3. An authorised clinician uses **Step down from ICU**, records a reason and confirms. If another clinician already acted, review the current file. Both signatures remain in the care history. This documents RP care and has no effect on a character's game health, beds or billing.
 
-See [Medical and intensive care](../modules/medical/README.md) for the exact grades and permissions. An ordinary disclosure never includes the ICU handoff history.
+See [Medical and intensive care](../modules/medical/README.md) for the service and permission checks. An ordinary disclosure never includes the ICU handoff history.
 
 ## Court, defence and city work
 
@@ -76,7 +84,7 @@ See [Medical and intensive care](../modules/medical/README.md) for the exact gra
 
 Use a bulletin for a general update. Use an SOP to maintain a procedure with a working draft, released versions and acknowledgements. Use **Notices** for an item staff must see on duty.
 
-1. In **Notices → New notice**, pick the department and all staff or one exact role. Review title, message and expiry. Inherited permissions alone do not put senior ranks in a junior role's audience.
+1. In **Notices → New notice**, pick the department and all staff or one exact role. Review title, message and expiry. Only holders of that role qualify for a role-specific notice.
 2. For a mandatory instruction, enable **Require acknowledgement** and confirm **Publish blocking notice**. Staff who are already working must acknowledge it to resume. Closing the tablet leaves the requirement outstanding. An acknowledgement applies to one version.
 3. In **Manage**, inspect reads and signatures. Use **New version** for a correction or **Withdraw** to end circulation. Choose **Archive** for the earlier versions and receipts. See the [notices guide](../modules/bulletins/README.md) for expiry, recovery and audience rules.
 
@@ -94,10 +102,10 @@ Use a bulletin for a general update. Use an SOP to maintain a procedure with a w
 
 ### Set up a service
 
-1. In **Management → Department**, check the service type, short code, jobs, minimum grade, logo, colour and duty requirement. Map an existing Qbox job. A department with the wrong type may have the wrong specialist tools.
-2. Under **Roles**, map grades and order the ranks. Assign extra duties individually for an authorised member. Keep at least one administrator able to open Management and Permissions.
-3. Open **Permissions**. Choose the department, select **By role** for one rank or **By permission** to compare ranks. Search by action or permission key. Follow the source of an inherited rule before changing it. A lower rank's denial can block a higher rank. Use **Review changes** and check who will be affected before saving.
-4. Under **Sharing**, review the receiving departments for each record type. Use record access controls for individual restrictions. Audit significant changes. Test a junior member, a senior member, a different department and an off-duty character.
+1. Start with the [server administrator ACE](QUICKSTART.md#first-administrator). In **Management → Department**, check the type, short code, logo, colour and duty requirement. Under **Department jobs**, link a Qbox job and set the minimum grade for membership.
+2. In **Roles**, a fresh department’s base role uses its short name, such as **LSPD**. Qualifying employees receive it automatically. Only a super-admin can change this setting. Choose **Assign role** for **Supervisor** or **Command**. Command grants department administration. New individual grants apply only to the employee’s current qualifying jobs and require a matching active job. [Upgraded departments](QUICKSTART.md#upgrade-and-check-access) keep their previous scopes.
+3. In **Permissions**, use **By role** for direct rules or **By permission** to compare roles. Check **Everyone** and the member’s other roles. A denial wins. Priority only protects role administration. A Qbox promotion grants no extra role. Select **Review changes** before saving.
+4. In **Sharing**, check which departments can read each record type. Test with an authorised colleague, someone without the role, another department and an off-duty character.
 
 Choose the service type before accepting applications. An existing form, even a closed one, protects its department type so staff and applicants can keep accessing submissions. To launch a different service, create a separate department. You can rename the existing service without losing forms. Deletion also requires an empty department with no notice history, training records, evidence lockers or active payroll overrides.
 
@@ -107,7 +115,7 @@ Only server administrators see global tag usage counts. Removing a tag clears it
 
 In **Permissions → Categories**, select **Reports**, **SOPs** or **Bulletins** and choose a category. Use **Hidden**, **View only** or **View and edit** for the default. An exception replaces the category default for that assigned role. When several assigned roles have exceptions, the most restrictive exception wins. Ordinary permissions, sharing, seals and other restrictions still apply. Department administrators retain their category recovery access.
 
-For example, set **Reports → Investigation** to **Hidden**, an investigator role to **View and edit** and a reviewer role to **View only**. Give both roles the necessary report permissions. Check a person who holds both roles, then verify that a cadet cannot find the report in a list or open a saved link. Reset the category with **View and edit** and **Use default** for every role.
+For example, set **Reports → Investigation** to **Hidden**, an investigator role to **View and edit** and a reviewer role to **View only**. Give both roles the necessary report permissions. Check a person who holds both roles, then verify that a staff member without an exception cannot find the report in a list or open a saved link. Reset the category with **View and edit** and **Use default** for every role.
 
 ### Set the global baseline
 
@@ -124,4 +132,4 @@ Open `/law` for published laws, `/law penal` for the penal code, `/law docket` f
 - If someone else edited the file, reload the current version, compare the change and reapply only what is still needed.
 - If a required notice appeared, acknowledge it, return to the open draft and confirm it saved before moving on.
 - For a missing provider, check the [setup notes](QUICKSTART.md) and the resource status. Keep payment and custody receipts for reconciliation. Do not issue a second sentence to force an integration to retry.
-- For a permissions problem, have an administrator check **Permissions → By permission**, the selected job, the category and the record access list. Avoid granting server-wide administration to fix one person's access.
+- For a permissions problem, have an administrator check the active job, duty, assigned roles, **Permissions → By permission**, the category, record access list and seal. Avoid granting server-wide administration to fix one person's access.

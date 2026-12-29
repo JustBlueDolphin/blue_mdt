@@ -1,6 +1,11 @@
 <script module>
     // Line icons on a 24 grid. Modules may use any name here; add new ones to this list.
     export const ICONS = {
+        palette: '<path d="M13.2 3a9 9 0 1 0-1.6 17.9c2.6.1 3.1-1.7 2.3-3.1-1.1-1.9.1-3.6 2.2-3.4h1.1c5.8.1 5.6-10.2-4-11.4z"/><path d="M7 11h.1M9.6 7.4h.1m4 .1h.1m3 3.1h.1" stroke-width="2.6"/>',
+        signal: '<path d="m6 22 6-15 6 15M8 18h8M10 13h4M7 4a6 6 0 0 0 0 7m10-7a6 6 0 0 1 0 7M4 1a10 10 0 0 0 0 13M20 1a10 10 0 0 1 0 13"/><circle cx="12" cy="7" r="1.6" fill="currentColor"/>',
+        board: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16m6-16v16M3 11h6m6 2h6"/>',
+        home: '<path d="m3 10 9-8 9 8v11h-6v-7H9v7H3z"/>',
+        more: '<path d="M5 12h.1M12 12h.1M19 12h.1" stroke-width="3.5"/>',
         pin: '<path d="m14 3 7 7-3 1-4 4-1 5-9-9 5-1 4-4zM3 21l6-6"/>',
         menu: '<path d="M3.5 6h17M3.5 12h17M3.5 18h17"/>',
         text: '<path d="M3 19 8.5 5 14 19M5 14.5h7M15.5 19l3-8 3 8M16.6 16.3h3.8"/>',

@@ -21,6 +21,12 @@
     }
     const roles = $derived(voterRoles(session.departments))
     const voterPeople = $derived((form?.voters.people ?? []).map((id) => ({ type: 'person', id })))
+    const audience = $derived.by(() => {
+        if (bill.voterCount) return bill.voterCount
+        if (form.voters.mode === 'permission') return 'Justice members with voting rights'
+        if (form.voters.mode === 'role') return roles.find((r) => r.value === form.voters.role)?.label ?? 'No role selected'
+        return form.voters.people.length
+    })
     const share = (n) => (bill?.result?.cast || bill?.votes.length ? Math.round((n / Math.max(1, bill.result?.cast ?? bill.votes.length)) * 100) : 0)
 </script>
 
@@ -32,7 +38,7 @@
         {#if form.voters.mode === 'people'}
             <RecordPicker types={['person']} multiple label="Voters" value={voterPeople} onchange={(list) => (form.voters.people = [...new Set(list.map((p) => p.id))])} />
         {:else}
-            <Select label="Everyone at or above" bind:value={form.voters.role} placeholder="Pick a role" options={roles} />
+            <Select label="Voter role" bind:value={form.voters.role} placeholder="Pick a role" options={roles} />
         {/if}
         <div class="grid grid-cols-3! gap-2">
             <TextField label="Quorum %" type="number" bind:value={form.quorum} />
@@ -42,7 +48,7 @@
         <p class="text-[13px] text-muted">The voter list closes when voting starts. At least {form.quorum}% must vote. More than {form.majority}% of yes and no votes must be yes.</p>
     {:else}
         <dl class="values tabular-nums">
-            <div><dt>Voters</dt><dd>{bill.voterCount || (form.voters.mode === 'role' ? 'By role' : form.voters.people.length)}</dd></div>
+            <div><dt>Voters</dt><dd>{audience}</dd></div>
             <div><dt>Duration</dt><dd>{bill.voteHours} {bill.voteHours === 1 ? 'hour' : 'hours'}</dd></div>
             <div><dt>Quorum</dt><dd>{bill.quorum}%</dd></div>
             <div><dt>Majority</dt><dd>Over {bill.majority}%</dd></div>
@@ -67,7 +73,7 @@
                 {#if !bill.result.quorate}<span>No quorum. {bill.result.cast} voted, {bill.result.needed} needed.</span>{/if}
             </div>
         {:else}
-            <p class="text-sm text-muted">{bill.votes.length} of {bill.voterCount} voted. {bill.eligible ? (bill.myVote ? `You voted ${bill.myVote}.` : 'You may vote.') : 'You are not a voter on this bill.'}</p>
+            <p class="text-sm text-muted">{bill.votes.length} of {bill.voterCount} voted. {bill.myVote ? `You voted ${bill.myVote}.` : bill.can.vote ? 'You may vote.' : bill.eligible ? 'You cannot currently vote.' : 'You are not a voter on this bill.'}</p>
         {/if}
         {#if bill.can.vote}
             <div class="flex flex-wrap gap-2">

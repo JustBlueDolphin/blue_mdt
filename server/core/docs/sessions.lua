@@ -151,12 +151,15 @@ return function(shared)
 
         local allowed, reason = access.can(a, room.def.edit, target(room))
         if not allowed and reason ~= 'stale' then return nil, 'restricted' end
-        local ok = serial(room.key, function()
+        local ok, problem = serial(room.key, function()
             if not authorised(room, a.source) or not editable(room, a.source) then return false end
-            persist(room, true, a)
+            -- A clean room needs no write. A missing snapshot of dirty text must be retried.
+            if not persist(room, true, a) and (room.dirty or room.editedSinceRevision) then
+                return false, 'snapshot_unavailable'
+            end
             return true
         end)
-        if not ok then return nil, 'restricted' end
+        if not ok then return nil, problem or 'restricted' end
 
         return { savedAt = os.time() }
     end)

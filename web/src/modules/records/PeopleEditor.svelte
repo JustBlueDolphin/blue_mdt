@@ -10,9 +10,9 @@
     import RecordPicker from '$lib/components/RecordPicker.svelte'
     import { recordError, ROLES } from './common.js'
 
-    let { id, people, canEdit = false, onsaved } = $props()
+    let { id, people, canEdit = false, onsaved, saving = $bindable(false) } = $props()
 
-    let saving = $state(false), nearby = $state(null), role = $state('suspect')
+    let nearby = $state(null), role = $state('suspect')
 
     async function find(partner = false) {
         saving = true

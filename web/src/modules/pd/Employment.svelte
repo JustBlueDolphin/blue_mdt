@@ -36,9 +36,9 @@
     const canSubmit = $derived(!saving && !loading && !error && person && data?.can[operation] &&
         [...reason.trim()].length >= 3 && (hiring || (dismissing ? confirmed : next)))
     const errors = {
-        no_permission: 'This action requires on-duty police and employer permissions.',
+        no_permission: 'Go on duty with this police job. You need both the MDT permission and employer authority for this action.',
         not_found: 'This person is no longer available in your department.',
-        above_rank: 'You can only manage an officer below your own rank.',
+        above_rank: 'You can only manage lower job grades. Check for protected administrators and grades with boss or bank access.',
         bad_request: 'Check the officer, grade and reason before trying again.',
         stale: 'Employment details changed. Reload and review the current details.',
         too_far: 'The candidate is no longer nearby. Meet them and refresh the list.',
@@ -47,7 +47,7 @@
         max_jobs: 'The candidate has no free job slots. They kept all existing jobs.',
         busy: 'Another offer or job change is pending. Check the record again in a moment.',
         already_employed: 'This candidate already holds this job.',
-        manual_roles: 'Remove all individual department roles before dismissing this officer.',
+        manual_roles: 'An individual MDT assignment is blocking dismissal. Reload employment to check which roles need to be cleared.',
         employment_failed: 'The job service could not confirm the change. Reload the record before trying again.',
         session_changed: 'Your session changed. Check the current job before trying again.',
     }
@@ -145,11 +145,22 @@
         </div>
         {#if hiring}
             <p class="text-sm text-muted">The candidate must accept the offer. They keep their current job and can switch to police duty. If unemployed, they start with this job selected.</p>
+            {#if data.defaultRole}
+                <p class="text-sm text-muted wrap-anywhere">With this job selected, the recruit gets the <strong>{data.defaultRole}</strong> MDT role automatically. Assign extra roles separately.</p>
+            {:else if data.defaultRole === false}
+                <p class="text-sm text-muted">This department has no default MDT role. Assign any required roles separately after hiring.</p>
+            {:else if data.roleBased !== false}
+                <p class="text-sm text-muted">Only a configured default role applies automatically. Assign extra MDT roles separately.</p>
+            {/if}
         {:else if dismissing}
-            <p class="text-sm text-muted">This removes {person.name} from {data.job.label} and ends access through this job. Other jobs, training records and certifications remain.</p>
+            <p class="text-sm text-muted">This removes {person.name} from {data.job.label} and ends MDT access through this job. Other jobs and their roles, training records and certifications remain.</p>
         {:else if data.can.grade && choices.length}
             <Select label="New job grade" options={choices} placeholder="Choose a grade" bind:value={grade} disabled={saving || !!error} />
-            <p class="text-sm text-muted">The new grade changes linked MDT access. Individual roles and unit ranks stay the same.</p>
+            {#if data.roleBased === false}
+                <p class="text-sm text-muted">This department still links MDT access to job grades. Check the officer’s roles after the change.</p>
+            {:else}
+                <p class="text-sm text-muted">The new Qbox grade can change pay and job duties. MDT roles and unit ranks stay the same.</p>
+            {/if}
         {/if}
         {#if hiring || dismissing || (data.can.grade && choices.length)}
             <Field label={hiring ? 'Reason for hire' : dismissing ? 'Reason for dismissal' : 'Reason for grade change'}>
@@ -164,9 +175,21 @@
         {:else if !hiring}
             {#if person.manualRoles?.length}
                 <div class="notice">
-                    <p class="text-sm text-muted">Dismissal requires removing individual roles first.</p>
-                    <p class="text-sm wrap-anywhere">{person.manualRoles.map(role => role.name).join(', ')}</p>
-                    {#if onroles}<button class="mt-1 text-sm text-accent-light" disabled={saving} onclick={onroles}>Review roles</button>{/if}
+                    <p class="text-sm text-muted">These individual MDT assignments must be removed before dismissal.</p>
+                    {#each person.manualRoles as role (role.id)}
+                        <p class="text-sm wrap-anywhere">{role.name} · {role.jobs?.length ? role.jobs.join(', ') : 'No job restriction'}</p>
+                    {/each}
+                    {#if person.manualRoles.some(role => role.jobs?.length > 1)}
+                        <p class="text-sm text-muted">Remove each shared assignment for {data.job.label} only to keep access through other jobs.</p>
+                    {/if}
+                    {#if person.manualRoles.some(role => !role.jobs)}
+                        <p class="text-sm text-muted">Unrestricted roles apply across the department. Check all jobs before removing them.</p>
+                    {/if}
+                    {#if onroles}
+                        <button class="mt-1 text-sm text-accent-light" disabled={saving} onclick={onroles}>Review roles</button>
+                    {:else}
+                        <p class="mt-1 text-sm text-muted">Ask a department manager who can assign these roles to remove them in Management.</p>
+                    {/if}
                 </div>
             {:else if data.can.fire}
                 <div class="notice">

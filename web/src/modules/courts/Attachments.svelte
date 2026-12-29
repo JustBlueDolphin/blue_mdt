@@ -5,14 +5,24 @@
     import { autosave } from '$lib/autosave.js'
 
     let { attachments = $bindable(), editing = false, onchange } = $props()
-    let photo = $state(null)
+    let adding = $state('')
 
-    function addPhoto(url) {
-        if (url && attachments.length < 10) {
-            attachments = [...attachments, { url, label: '' }]
-            onchange()
+    async function addPhoto(url) {
+        if (!editing || !url || adding) return false
+        if (attachments.some(a => a.url === url)) return await onchange() !== false
+        if (attachments.length >= 10) return false
+        adding = url
+        attachments = [...attachments, { url, label: '' }]
+        const pending = attachments.at(-1)
+        let saved = false
+        try {
+            saved = await onchange() !== false
+            return saved
+        } finally {
+            // Leave unrelated edits intact. A retry can append the pending URL once, even at the limit.
+            if (!saved) attachments = attachments.filter(a => a !== pending)
+            adding = ''
         }
-        photo = null
     }
 </script>
 
@@ -29,6 +39,6 @@
 {:else}
     {#if !editing}<p class="text-sm text-dim">No attachments.</p>{/if}
 {/each}
-{#if editing && attachments.length < 10}
-    <ImageField purpose="court.attachment" label="Add image" size={96} bind:value={photo} onchange={addPhoto} />
+{#if editing && (attachments.length < 10 || adding)}
+    <ImageField purpose="court.attachment" label="Add image" size={96} onchange={addPhoto} />
 {/if}

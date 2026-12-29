@@ -43,16 +43,32 @@ provide('people', 'Warrants to sign', 'warrant', function(a, _, view, kind)
         FROM blue_mdt_people_warrants x JOIN blue_mdt_records r ON r.record_type = ? AND r.record_id = x.id
         WHERE x.status = 'requested' AND ]] .. policy .. ' AND x.request_actor <> ? ORDER BY x.created_at LIMIT 6', params)
 end)
-provide('records', 'My reports', 'report', rows('blue_mdt_reports',
-    "x.author = ? AND x.status IN ('draft','returned','submitted')", recent, me, "CONCAT('#', x.number, ', ', x.status)"))
+-- Resolve the workflow only when the optional records module is enabled. The department that
+-- owns the report determines its label, even when another department is viewing the dashboard.
+local function reportRows(approval)
+    local query
+    return function(...)
+        if not query then
+            local state = require('modules.records.common').reportStatusSQL
+            if approval then
+                query = rows('blue_mdt_reports', "x.status = 'submitted' AND (" .. state ..
+                    ") = 'submitted' AND x.author <> ?", 'x.submitted_at', me)
+            else
+                query = rows('blue_mdt_reports', "x.author = ? AND x.status IN ('draft','returned','submitted')",
+                    recent, me, "CONCAT('#', x.number, ', ', " .. state .. ")")
+            end
+        end
+        return query(...)
+    end
+end
+provide('records', 'My reports', 'report', reportRows(false))
 provide('records', 'My cases', 'case', rows('blue_mdt_cases', [[x.status <> 'closed' AND (x.author = ? OR EXISTS (
     SELECT 1 FROM blue_mdt_cases_officers o WHERE o.case_id = x.id AND o.citizenid = ?))]], recent,
     function(a) return { a.citizenid, a.citizenid } end, "CONCAT('#', x.number, ', ', x.status)"))
 provide('courts', 'Hearings today', 'hearing', rows('blue_mdt_courts_hearings',
     "x.status = 'scheduled' AND x.starts_at >= CURRENT_DATE AND x.starts_at < CURRENT_DATE + INTERVAL 1 DAY",
     'x.starts_at', nil, "CONCAT(DATE_FORMAT(x.starts_at, '%H:%i'), ', ', COALESCE(x.courtroom, x.kind))"))
-provide('records', 'For my approval', 'report', rows('blue_mdt_reports',
-    "x.status = 'submitted' AND x.author <> ?", 'x.submitted_at', me), 'reports.approve')
+provide('records', 'For my approval', 'report', reportRows(true), 'reports.approve')
 -- What any department filed, for a judge. Their own filings wait for somebody else.
 local rulings = rows('blue_mdt_courts_docs', [[x.status IN ('filed', 'pending') AND x.kind IN ('complaint', 'charge', 'motion', 'subpoena', 'other')
     AND COALESCE(x.filed_by, '') <> ?]], 'x.created_at', me, "CONCAT(UPPER(LEFT(x.kind, 1)), SUBSTRING(x.kind, 2), ', filed by ', COALESCE(x.filed_name, 'unknown'))")

@@ -7,17 +7,17 @@ local validate = mdt.validate
 
 mdt.permission('pd.view', 'View PD personnel', 'See officers and certification status in your police department on duty.',
     { category = 'PD Management', default = { police = 0 } })
-mdt.permission('pd.certify', 'Certify officers', 'Certify lower-ranked officers. Ranked units also require unit leadership or Manage PD certifications.',
+mdt.permission('pd.certify', 'Certify officers', 'Certify officers below your Qbox grade. Ranked units also require unit leadership or Manage PD certifications.',
     { category = 'PD Management', default = { police = 2 } })
-mdt.permission('pd.train', 'Train officers', 'Review training history and record training or follow-ups for lower-ranked officers.',
+mdt.permission('pd.train', 'Train officers', 'Review training history and record training or follow-ups for officers below your Qbox grade.',
     { category = 'PD Management', default = { police = 2 } })
 mdt.permission('pd.manage', 'Manage PD certifications', 'Edit certifications and rank titles, review personnel history and appoint leads with Certify officers.',
     { category = 'PD Management', default = { police = 3 } })
 mdt.permission('staff.view', 'View department training', 'See staff and certification status in your non-police department on duty.',
     { category = 'Department training', default = { doj = 0, ems = 0, civil = 0, lawyer = 0 } })
-mdt.permission('staff.certify', 'Certify staff', 'Certify lower-ranked staff. Ranked units also require unit leadership or Manage staff certifications.',
+mdt.permission('staff.certify', 'Certify staff', 'Certify staff below your Qbox grade. Ranked units also require unit leadership or Manage staff certifications.',
     { category = 'Department training', default = { doj = 2, ems = 2, civil = 2, lawyer = 2 } })
-mdt.permission('staff.train', 'Train staff', 'Review training history and record training or follow-ups for lower-ranked staff.',
+mdt.permission('staff.train', 'Train staff', 'Review training history and record training or follow-ups for staff below your Qbox grade.',
     { category = 'Department training', default = { doj = 2, ems = 2, civil = 2, lawyer = 2 } })
 mdt.permission('staff.manage', 'Manage staff certifications', 'Edit certifications and rank titles, review personnel history and appoint leads with Certify staff.',
     { category = 'Department training', default = { doj = 3, ems = 3, civil = 3, lawyer = 3 } })
@@ -140,7 +140,7 @@ local function append(a, data, dept, permission, prepare)
         local member, why = policy.subject(a, dept, cid)
         if not member then return nil, why end
         if not policy.current(a, dept, permission) then return nil, 'no_permission' end
-        if member.memberships[1].rank >= a.memberships[dept.id].rank then return nil, 'above_rank' end
+        if not policy.canSupervise(a, dept, member) then return nil, 'above_rank' end
         return true
     end
 

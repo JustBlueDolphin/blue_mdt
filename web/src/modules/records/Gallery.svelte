@@ -1,19 +1,26 @@
 <script>
     // Photos of evidence or attachments of a case: thumbnails that open full size, remove, and one ImageField
     // (take a photo or paste a link) that adds the next one. The server checks every URL.
+    import { onDestroy } from 'svelte'
+    import { session } from '$lib/session.svelte.js'
     import Icon from '$lib/components/Icon.svelte'
     import ImageField from '$lib/components/ImageField.svelte'
     import Modal from '$lib/components/Modal.svelte'
 
-    let { items = [], purpose, canEdit = false, onadd, onremove, empty = 'No photos.' } = $props()
+    let { items = [], purpose, canEdit = false, onadd, onremove, refresh, empty = 'No photos.' } = $props()
 
     let viewing = $state(null)
-    let round = $state(0)
+    let active = true
+    onDestroy(() => { active = false })
 
-    function added(url) {
-        if (!url) return
-        onadd(url)
-        round++
+    async function added(url, retry) {
+        if (!canEdit || !url) return false
+        // A timed-out write might have reached the record. Check before appending the same URL.
+        const generation = session.generation
+        const existing = retry ? await refresh() : items
+        if (!active || generation !== session.generation || !canEdit || !existing) return false
+        if (existing.some(image => image.url === url)) return true
+        return await onadd(url) !== false
     }
 </script>
 
@@ -35,7 +42,7 @@
         <p class="text-sm text-dim">{empty}</p>
     {/if}
     {#if canEdit}
-        {#key round}<ImageField {purpose} label="Add" size={72} onchange={added} />{/key}
+        <ImageField {purpose} label="Add" size={72} onchange={added} />
     {/if}
 </div>
 

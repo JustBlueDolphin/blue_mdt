@@ -6,22 +6,29 @@ A FiveM tablet for police, medical services, courts, defence and public administ
 
 [Download blue_mdt.zip](https://github.com/JustBlueDolphin/blue_mdt/releases/latest/download/blue_mdt.zip) · [Server installation](docs/QUICKSTART.md) · [How to use the MDT](docs/USAGE.md) · [Feature coverage](docs/FEATURES.md) · [Departments](docs/DEPARTMENTS.md)
 
-## Start here
+## Install
 
 1. Back up the database and any existing MDT resource. Extract the release ZIP into your server's resources folder. Keep the resource folder named `blue_mdt` with `fxmanifest.lua` directly inside.
 2. Start OneSync, oxmysql, ox_lib and qbx_core. Use qbx_management for police hiring offers. Add `ensure blue_mdt` after these dependencies.
 3. Review [server settings](config/server.lua) and [enabled modules](config/modules.lua). Give the `blue_mdt.admin` ACE only to trusted administrators. It includes access to sealed records.
-4. On first start, check migration and seeding messages. **Management → Department** lists job mappings. **Roles** maps existing job grades to MDT roles. Use **Permissions** to review the access a rank receives before putting the service on duty.
+4. On first start, check migration and seeding messages. **Management → Department** lists job mappings. Use **Roles** to assign Supervisor or Command to people, then review **Permissions** for each role. A promotion in Qbox does not grant MDT permissions.
 5. Open the tablet with **F11** or `/mdt`. The [quick start](docs/QUICKSTART.md) covers the build for this distribution.
+
+### Upgrading an existing department
+
+[Back up the database and resource together](docs/QUICKSTART.md#updating-an-existing-server) before starting this version. The first start converts existing grade-based access into named roles. Review assignments and choose an automatic base for new employees if needed. Converted departments start without one.
 
 ## Optional self-hosted website
 
-The in-game MDT works with the website switched off, which is the default. To try the site on the server computer, add `set blue_mdt_web 1` before `ensure blue_mdt`. In F11, open **Browser access** and get a one-time code. Follow the [browser guide](docs/BROWSER.md) to give staff an HTTPS address, choose offline access or enable drag-and-drop photos.
+The in-game MDT works with the website switched off, which is the default. To try the site on the server computer, add `set blue_mdt_web 1` before `ensure blue_mdt`. In F11, open **MDT tools → Browser access** and get a one-time code. Follow the [browser guide](docs/BROWSER.md) to give staff an HTTPS address, choose offline access or enable drag-and-drop photos.
 
 ## Working a shift
 
+Open the top-left menu for pages or press **Ctrl+K** to search. Drag tabs to reorder them. Use the arrow next to your name for **Appearance** and **Shortcuts**.
+
 | Task | Where to go |
 | --- | --- |
+| Save a police report | [Reports](modules/records/README.md#report-workflow). **Save draft** shares work with authorised readers. **Publish** marks it finished without changing who can read it. |
 | Find a colleague, edit their profile or manage a local role | **Roster**. Filter by department or choose **My department**. |
 | Add photos to profiles, evidence, cases and court filings | With [Arkser storage](docs/QUICKSTART.md#optional-arkser-photo-storage), use **Take photo** in game or drop, paste or choose a file in the browser. **Paste link** accepts approved HTTPS images. |
 | Check ranks, callsign prefixes or certification requirements | [Department guide](docs/DEPARTMENTS.md). The guide has 32 optional service profiles. |

@@ -5,6 +5,7 @@
     const police = $derived(trainingDepartment()?.type === 'police')
     import { date } from '$lib/format.js'
     import { toast } from '$lib/ui.svelte.js'
+    import { session } from '$lib/session.svelte.js'
     import Avatar from '$lib/components/Avatar.svelte'
     import Field from '$lib/components/Field.svelte'
     import Modal from '$lib/components/Modal.svelte'
@@ -25,7 +26,7 @@
     let member = $state(item?.file?.member)
     const entry = item?.entry
     const awards = kind === 'issue' ? issueOptions(item.catalog, item.file) : []
-    const roles = (item?.available ?? []).map(r => ({ value: r.id, label: r.name + ' · Rank ' + r.rank }))
+    const roles = (item?.available ?? []).map(r => ({ value: r.id, label: r.name }))
     const actions = {
         catalog: item ? ['Edit certification', 'Save changes', 'Certification updated'] : ['New certification', 'Create certification', 'Certification created'],
         issue: ['Issue certification', 'Issue certification', 'Certification issued'],
@@ -52,6 +53,9 @@
     let result = $state(null)
     let note = $state('')
     let role = $state(kind === 'remove' ? entry.id : null)
+    const scopedJobs = kind === 'remove' ? entry.jobs ?? [] : []
+    const currentJob = untrack(() => session.me?.job)
+    let revokeJob = $state(scopedJobs.includes(currentJob) ? currentJob : scopedJobs.length === 1 ? scopedJobs[0] : null)
     let certificate = $state(enrolling ? item.id : entry?.certificate ?? (awards.length === 1 ? awards[0].id : null))
     let specialtyRank = $state(kind === 'rank' ? null : 1)
     let busy = $state(false)
@@ -67,7 +71,7 @@
     const valid = $derived(
         definition ? name.trim() && Number.isInteger(days) && days >= 0 && days <= 3650 && (!ranked || !rankError(titles))
         : !member ? false
-        : roleChange ? role
+        : roleChange ? role && (!scopedJobs.length || scopedJobs.includes(revokeJob))
         : kind === 'training' ? training.trim() && result && note.trim()
         : kind === 'complete' ? note.trim()
         : certificate && current && (!choosingRank || options.some(o => o.value === specialtyRank)) && (!required || note.trim())
@@ -84,8 +88,11 @@
                     name: name.trim(), description: description.trim(), days, archived,
                     ranks: ranked ? titles.map(t => t.trim()) : [] })
             } else if (roleChange) {
+                // PD removes one qualifying job at a time. Only Management has
+                // the complete stored scope, including any inactive jobs.
+                const removal = scopedJobs.length ? { revokeJob } : { expectedJobs: false }
                 const saved = await save(kind === 'grant' ? 'management.members.grant' : 'management.members.revoke',
-                    { citizenid: member.citizenid, role }, null)
+                    { citizenid: member.citizenid, role, ...(kind === 'remove' && removal) }, null)
                 if (!saved) return
             } else {
                 const base = { department, citizenid: member.citizenid, note: note.trim() }
@@ -95,7 +102,7 @@
                     version: enrolling ? member.awardVersion : prior?.version ?? 0, action: enrolling ? 'issue' : kind,
                     ...(choosingRank ? { specialtyRank } : {}) })
             }
-            toast(success, 'success')
+            toast(revokeJob ? 'Role removed for ' + revokeJob : success, 'success')
             item?.resetPage?.()
             onclose()
             onsaved(member)
@@ -115,7 +122,7 @@
             <Avatar name={member.name} src={member.photo} size={42} />
             <div class="min-w-0 flex-1">
                 <strong class="wrap-anywhere">{member.name}</strong>
-                <div class="sub"><span>{member.role}</span>{#if member.callsign}<span>{member.callsign}</span>{/if}<span>{member.citizenid}</span></div>
+                <div class="sub">{#if member.jobTitle}<span>{member.jobTitle}</span>{/if}{#if member.callsign}<span>{member.callsign}</span>{/if}<span>{member.citizenid}</span></div>
             </div>
             {#if enrolling}
                 <Button variant="subtle" size="sm" disabled={busy} onclick={() => {
@@ -147,10 +154,21 @@
     {:else if roleChange}
         {#if kind === 'grant'}
             <Select label="Department role" options={roles} placeholder="Choose a role" bind:value={role} disabled={busy} />
-            <p class="text-sm text-muted">Adds the role and its MDT permissions. Their job grade stays the same.</p>
+            <p class="text-sm text-muted">This changes MDT permissions and leaves the member’s job grade and unit ranks unchanged.
+                {#if item.file.roleBased}The role applies to their current qualifying jobs in this department.{/if}
+            </p>
         {:else}
             <p class="wrap-anywhere text-sm">Remove the individual <strong>{entry.name}</strong> role from {member.name}?</p>
-            {#if entry.grade}<p class="text-sm text-muted">Their job grade will still grant this role.</p>{/if}
+            {#if scopedJobs.length}
+                {#if scopedJobs.length > 1}
+                    <Select label="Remove assignment from" placeholder="Choose a job" options={scopedJobs.map(job => ({ value: job, label: job }))}
+                        bind:value={revokeJob} disabled={busy} />
+                {/if}
+                {#if revokeJob}<p class="wrap-anywhere text-sm text-muted">Only the assignment for <strong>{revokeJob}</strong> will be removed. Other jobs keep their access.</p>{/if}
+            {:else}
+                <p class="text-sm text-muted">This assignment applies across the department, even without a qualifying job.</p>
+            {/if}
+            {#if entry.grade}<p class="text-sm text-muted">They will still receive this role automatically while eligible.</p>{/if}
         {/if}
     {:else}
         {#if kind === 'training'}

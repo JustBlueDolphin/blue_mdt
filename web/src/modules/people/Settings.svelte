@@ -138,7 +138,10 @@
             </div>
 
             <div class="wide">
-                {#if canProcess(session.me) && can('people.manage') && can('people.negotiations')}<Negotiations />{/if}
+                {#if can('people.manage') && canProcess(session.me, 'people.manage') &&
+                    can('people.negotiations') && canProcess(session.me, 'people.negotiations')}
+                    <Negotiations />
+                {/if}
                 <Card title="Unsettled deposits" count={total}>
                     <p class="text-[13px] text-dim">Fines that were paid but may not have reached the account. They stay here until someone resolves them.</p>
                     {#each deposits as row (row.id)}

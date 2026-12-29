@@ -8,6 +8,8 @@ On a clean Qbox setup, use **Look up vehicle** with a full registered plate. Thi
 
 Use **Look up vehicle** with a plate or VIN. Compare the displayed plate with the registration, then
 start a report or BOLO from the vehicle. The citizen profile also supports a BOLO with the person selected.
+
+**Open BOLOs** on the dashboard clears earlier searches and shows active alerts. With the VIN registry running, you can enter an exact current plate in **BOLOs** or global search to find alerts linked to a registration you may read. Turn off **Open only** to include closed alerts.
 After a plate change, search Vehicles by the full current plate or VIN. The registration and its subject
 links use the current plate. A report keeps the plate recorded at the incident.
 The vehicle panel on a report uses `vehicles.vehicle.get` with `summary: true` to show the owner,
@@ -21,9 +23,15 @@ reason. A police hold also needs a reason and confirmation.
 
 Vehicle acquisition uses exact registered plate or VIN. `vehicle` is an ownerless external-entity record with police-type stewards, following the core person envelope pattern. Existing department-owned imports are projected as ownerless for both envelope access and paginated SQL; their visibility, tags and ACL remain authoritative. Stolen/recovered actions require both the corresponding action permission and `vehicle.edit`. A definite VIN refusal restores the prior journal status; unknown failures retain intention.
 
-Record/reference types: `vehicle` (Vehicle/car), `bolo` (BOLO/alert), `impound` (Impound/lock), `weapon` (Weapon/shield). Each registers `.view`, `.create`, `.edit`, `.delete`, `.access`, `.seal`, `.publish`. View defaults to police/DOJ rank 0. Create defaults to police rank 0 for vehicle/weapon, police/DOJ rank 0 for bolo, and police rank 2 for impound. Edit defaults to police rank 2. Other permissions are ungranted. Changes to defaults do not remove existing database grants; Management administrators should review legacy DOJ and low-rank impound create grants. Impound creation intentionally requires impound.edit: preparing and completing its durable journal are checked updates, so create and edit defaults both use police rank 2.
+The `vehicle`, `bolo`, `impound` and `weapon` record types each register `.view`, `.create`, `.edit`, `.delete`, `.access`, `.seal` and `.publish`. Review the following initial direct grants for fresh departments in **Department → Permissions**.
 
-Additional permissions: `vehicle.stolen` and `vehicle.recovered` (police rank 1); `impound.hold` (police rank 2); `vehicle.security` (police rank 0); `vehicle.finance`, `impound.release`, `weapons.locate`, `vehicles.manage` (no default grants). Administrators grant these in Management; foundation super-admin and department-admin semantics still apply. Sharing grants read access only, not mutations.
+| Role | Grants |
+| --- | --- |
+| Police and DOJ base roles | View all four types and create BOLOs |
+| Police base role | Also create vehicle and weapon records and use `vehicle.security` |
+| Police Supervisor | Edit all four types, create impounds and use `vehicle.stolen`, `vehicle.recovered` and `impound.hold` |
+
+Creating an impound also needs `impound.edit` for the journal updates. Review existing impound grants after upgrade. `vehicle.finance`, `impound.release`, `weapons.locate` and `vehicles.manage` have no initial direct grants. Administrator access and explicit denials still apply. Sharing is read-only.
 
 Weapon registry acquisition inspects only the officer's own ox_inventory inventory, requiring an unambiguous exact serial. Registered metadata is a display name, never a citizenid. Observations append to the indexed `blue_mdt_vehicles_owners` history in the same checked transaction. Normal view permission exposes recorded history, not a fresh server-wide location. Legacy history is preserved; the legacy current-holder field is withheld from detail replies.
 

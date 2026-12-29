@@ -23,6 +23,8 @@
     let picker = $state()
     let file = $state.raw(null)
     let preview = $state('')
+    // An upload and a record write are separate operations. Retry only the latter.
+    let pending = $state.raw(null)
     let hovering = $state(false)
     let upload
     let dragDepth = 0
@@ -34,11 +36,14 @@
         if (preview) URL.revokeObjectURL(preview)
         preview = ''
         file = null
+        pending = null
+        pasting = false
+        link = ''
         error = null
     }
 
     function selectFile(list) {
-        if (!files || busy || !list?.length) return
+        if (!files || busy || pending || !list?.length) return
         cancelFile()
         const item = list[0]
         if (list.length !== 1) { error = 'Choose one image at a time.'; return }
@@ -47,7 +52,6 @@
             return
         }
         if (item.size > maxBytes) { error = 'Choose an image up to ' + limit + '.'; return }
-        pasting = false
         file = item
         preview = URL.createObjectURL(item)
     }
@@ -55,7 +59,7 @@
     function drag(event) {
         if (!event.dataTransfer?.types.includes('Files')) return
         event.preventDefault()
-        if (!files || busy) { event.dataTransfer.dropEffect = 'none'; return }
+        if (!files || busy || pending) { event.dataTransfer.dropEffect = 'none'; return }
         event.dataTransfer.dropEffect = 'copy'
         if (event.type === 'dragenter') dragDepth++
         if (event.type === 'dragleave') dragDepth = Math.max(0, dragDepth - 1)
@@ -68,7 +72,7 @@
     }
 
     function paste(event) {
-        if (!files || busy || !event.clipboardData?.files.length) return
+        if (!files || busy || pending || !event.clipboardData?.files.length) return
         event.preventDefault()
         event.stopPropagation()
         selectFile(event.clipboardData.files)
@@ -95,6 +99,9 @@
     $effect(() => onPush('upload.captured', data => {
         if (requestId && data?.requestId === requestId) reveal()
     }))
+    $effect(() => {
+        if (pending && (pending.generation !== session.generation || pending.purpose !== purpose)) cancelFile()
+    })
     onDestroy(() => {
         disposed = true
         upload?.abort()
@@ -103,37 +110,61 @@
     })
 
     async function choose(action) {
-        if (busy || disabled || ui.capturing || (action === 'file' && (!file || !files))) return
+        if (busy || disabled || ui.capturing || !!pending !== (action === 'retry') || (action === 'file' && (!file || !files))) return
         const generation = session.generation
         const original = value
+        const target = purpose
         busy = action
         error = null
         try {
+            if (action === 'remove') {
+                if (!onchange) value = null
+                else if (await onchange('') === false) {
+                    error = 'Could not remove the photo. Try again.'
+                    return
+                }
+                cancelFile()
+                return
+            }
             if (action === 'capture') {
                 // Give FiveM time to paint a clean frame. Restore the tablet as soon as that frame is ready.
                 requestId = ++nextRequest
                 ui.capturing = true
                 await new Promise(resolve => setTimeout(resolve, 150))
-                if (disposed || generation !== session.generation || disabled) return
+                if (disposed || generation !== session.generation || target !== purpose || disabled) return
             }
-            const result = action === 'capture'
-                ? await call('upload.capture', { purpose, requestId })
-                : action === 'file' ? await sendFile()
-                : await call('upload.check', { url: link.trim() })
-            if (disposed) return
-            if (generation !== session.generation || disabled || value !== original) {
+            if (!pending) {
+                const result = action === 'capture'
+                    ? await call('upload.capture', { purpose, requestId })
+                    : action === 'file' ? await sendFile()
+                    : await call('upload.check', { url: link.trim() })
+                reveal()
+                if (disposed) return
+                if (generation !== session.generation || target !== purpose || disabled || value !== original) {
+                    error = errorText('stale')
+                    return
+                }
+                if (!result?.url) throw new Error(errorText('upload_failed'))
+                if (!onchange) {
+                    value = result.url
+                    cancelFile()
+                    return
+                }
+                pending = { url: result.url, generation, purpose: target, original }
+                pasting = false
+                link = ''
+            }
+            if (pending.generation !== session.generation || pending.purpose !== purpose || pending.original !== value) {
                 error = errorText('stale')
                 return
             }
-            const saved = await onchange?.(result.url)
-            if (disposed || saved === false) return
-            // Controlled profiles reload their own value. Bound forms take the server-checked URL.
-            if (!onchange && value === original) value = result.url
-            cancelFile()
-            pasting = false
-            link = ''
+            busy = 'save'
+            const saved = await onchange(pending.url, action === 'retry')
+            if (disposed || generation !== session.generation) return
+            if (saved === false) error = 'Could not save the image to this record. Try again or cancel.'
+            else cancelFile()
         } catch (err) {
-            error = errorText(err)
+            if (!disposed && generation === session.generation) error = errorText(err)
         } finally {
             upload = null
             reveal()
@@ -147,10 +178,11 @@
     <span class="label">{label}</span>
     <div class="flex flex-wrap items-end gap-3">
         <div class="grid flex-none place-items-center overflow-hidden rounded-box-sm bg-well text-dim" style="width: {size}px; height: {size}px">
-            {#if files && preview}
+            {#if preview && (files || pending)}
                 <img src={preview} alt="Selected file preview" class="size-full object-contain" onerror={event => {
                     if (event.currentTarget.src === preview) { cancelFile(); error = 'This image could not be opened. Choose another file.' }
                 }} />
+            {:else if pending}<img src={pending.url} alt="Unsaved selection" class="size-full object-contain" />
             {:else if value}<img src={value} alt="Current selection" class="size-full object-cover" />{:else}<Icon name="image" size={32} />{/if}
         </div>
         {#if !disabled}
@@ -159,7 +191,10 @@
                     <input bind:this={picker} type="file" accept="image/jpeg,image/png,image/webp" hidden data-no-draft
                         aria-label="Image file" disabled={!!busy} onchange={e => { selectFile(e.currentTarget.files); e.currentTarget.value = '' }} />
                 {/if}
-                {#if files && file}
+                {#if pending}
+                    <Button type="button" size="sm" disabled={!!busy} onclick={() => choose('retry')}>{busy ? 'Saving…' : 'Retry save'}</Button>
+                    <Button type="button" size="sm" variant="subtle" disabled={!!busy} onclick={cancelFile}>Cancel</Button>
+                {:else if files && file}
                     <Button type="button" size="sm" disabled={!!busy} onclick={() => choose('file')}>{busy ? 'Uploading…' : 'Upload image'}</Button>
                     <Button type="button" size="sm" variant="subtle" disabled={!!busy} onclick={cancelFile}>Cancel</Button>
                 {:else}
@@ -176,17 +211,16 @@
                             disabled={!!busy}
                             size="sm"
                             variant="subtle"
-                            onclick={() => {
-                                if (onchange) onchange('')
-                                else value = null
-                            }}><Icon name="trash" size={14} /> Remove</Button
+                            onclick={() => choose('remove')}><Icon name="trash" size={14} /> Remove</Button
                         >
                     {/if}
                 {/if}
             </div>
         {/if}
     </div>
-    {#if files}
+    {#if pending && !busy}
+        <span class="text-xs text-muted" role="status">The image is ready. Retrying saves it without uploading again.</span>
+    {:else if files && !pending}
         <span class="wrap-anywhere text-xs text-muted" role="status">
             {#if hovering}Drop your image here
             {:else if file}{file.name} · {Math.ceil(file.size / 1024)} KB · {value ? 'Replaces this photo on upload' : 'Ready to upload'}

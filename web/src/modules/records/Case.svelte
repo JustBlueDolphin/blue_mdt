@@ -45,7 +45,7 @@
     }, load, fail)
     const form = $derived(details.state.form)
     let request = 0
-    async function load() {
+    async function load(checkAttachment = false) {
         const ticket = ++request
         try {
             const next = await call('records.cases.get', { id: params.id })
@@ -54,7 +54,9 @@
             item = next
             error = null
             setTitle(tab.key, next.title, `#${next.number} - Case`)
+            return next
         } catch (err) {
+            if (checkAttachment === true) throw err
             if (ticket === request) error = errorText(err)
         }
     }
@@ -69,6 +71,7 @@
         busy = true
         try {
             const result = await call(name, { id: item.id, ...data })
+            if (result === false) return false
             await load()
             return result ?? true
         } catch (err) {
@@ -168,6 +171,7 @@
 
                 <Card title="Attachments" count={item.attachments.length} open={item.can.edit || item.attachments.length > 0}>
                     <Gallery items={item.attachments} purpose="case.attachment" canEdit={item.can.edit} empty="No attachments."
+                        refresh={async () => (await load(true))?.attachments}
                         onadd={(url) => run('records.cases.attach', { url })} onremove={(a) => run('records.cases.detach', { attachment: a.id })} />
                 </Card>
             </div>

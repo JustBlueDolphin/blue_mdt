@@ -17,17 +17,24 @@ return function(shared)
         return dept ~= nil and dept.type == 'civil'
     end
 
-    ---The justice department that takes the bill, and who votes there: the process' default voter role, or when
-    ---none is set everyone from the lowest rank that may vote. Never the drafter's choice.
+    -- Only justice sets this audience. With no configured role, a converted
+    -- department uses its voting permission when the vote opens.
     local function justice(settings)
         local role = settings.voterRole and mdt.directory.role(settings.voterRole)
         local dept = role and mdt.directory.get(role.department)
-        if dept and COURT[dept.type] then return dept.id, role.id end
+        if dept and COURT[dept.type] then return dept.id, { mode = 'role', role = role.id } end
         for _, d in ipairs(mdt.directory.summary()) do
             if COURT[d.type] then
-                for _, r in ipairs(mdt.directory.get(d.id).roles) do -- lowest rank first
+                local court = mdt.directory.get(d.id)
+                local voters = { mode = 'permission', department = d.id }
+                if court.roleBased and court.everyone and court.everyone['bills.vote'] then return d.id, voters end
+                for _, r in ipairs(court.roles) do
                     local may = r.effective['bills.vote']
-                    if may or (r.admin and may ~= false) then return d.id, r.id end
+                    if may or (r.admin and may ~= false) then
+                        if court.roleBased then return d.id, voters end
+                        -- Legacy departments still start at the lowest voting rank.
+                        return d.id, { mode = 'role', role = r.id }
+                    end
                 end
             end
         end
@@ -43,7 +50,7 @@ return function(shared)
             local env = mdt.records.envelope('bill', id)
             if not env then return nil, 'not_found' end
             if mdt.access.guarded(env) then return nil, 'bill_restricted' end
-            local department, role = justice(settings)
+            local department, voters = justice(settings)
             if not department then return nil, 'no_justice' end
             -- Justice is listed too: a list without the owner would shut its members out if a judge restricts the bill.
             local acl, listed = {}, { env.department, department }
@@ -55,7 +62,7 @@ return function(shared)
             return mdt.records.update(a, 'bill', id, {
                 statusUpdate(id, 'draft', 'review', {
                     { 'origin', json.encode({ department = env.department, visibility = env.visibility, acl = env.acl }) },
-                    { 'voters', json.encode({ mode = 'role', role = role }) },
+                    { 'voters', json.encode(voters) },
                     { 'quorum', settings.quorum }, { 'majority', settings.majority }, { 'vote_hours', settings.voteHours },
                 }),
                 moveTo(id, department, env.visibility, acl),

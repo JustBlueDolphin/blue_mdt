@@ -16,8 +16,7 @@ return function(shared)
     local MATRIX_CELLS <const> = 4000
     local MATRIX_PERMS <const> = 512
     local MATRIX_BYTES <const> = 112 * 1024
-    -- A manager reviews a specific set of roles and inheritance rules. Even an untouched
-    -- cell can have a different effect if another manager has changed a lower rank.
+    -- A change to a role, assignment or the Everyone baseline can invalidate a preview.
     local revision = 0
     admin.departments.onChange(function() revision = revision + 1 end)
     local function categoryManager(a, id)
@@ -46,13 +45,15 @@ return function(shared)
         for _, role in ipairs(dept.roles) do
             roles[#roles + 1] = {
                 id = role.id, name = role.name, rank = role.rank, colour = role.colour, admin = role.admin,
-                own = role.own, effective = role.effective,
+                defaultRole = role.defaultRole == true, own = role.own, effective = role.effective,
                 editable = canEdit and (a.superadmin or role.rank < who.rank),
             }
         end
 
         return {
-            department = { id = dept.id, name = dept.name, short = dept.short, colour = dept.colour, type = dept.type },
+            department = { id = dept.id, name = dept.name, short = dept.short, colour = dept.colour,
+                type = dept.type, roleBased = dept.roleBased == true },
+            roleBased = dept.roleBased == true,
             revision = revision,
             everyone = dept.everyone or {}, categories = dept.categories or {},
             canEditCategories = categoryManager(a, deptId),

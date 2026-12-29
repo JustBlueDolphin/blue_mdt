@@ -1,5 +1,5 @@
 -- Incident reports: fields, people with roles, charges per suspect (copied from the penal code), the
--- approval workflow and the list. The body is the live document 'report.body'.
+-- owner department's workflow and the list. The body is the live document 'report.body'.
 local mdt = require 'server.mdt'
 local common = require 'modules.records.common'
 
@@ -7,7 +7,8 @@ local validate = mdt.validate
 local dispatch = require 'modules.records.dispatch'
 
 local KINDS <const> = { incident = true, arrest = true, traffic = true, use_of_force = true, investigation = true, other = true }
-local STATUSES <const> = { draft = true, submitted = true, approved = true, returned = true }
+local STATUSES <const> = { draft = true, published = true, submitted = true, approved = true, returned = true }
+local STAGE_FROM <const> = { draft = 'published', published = 'draft' }
 local ROLES <const> = { suspect = true, victim = true, witness = true, officer = true }
 local CREATE_VISIBILITY <const> = { internal = true, restricted = true, sealed = true }
 -- Review steps, all behind reports.approve (the `approve` action, not reports.edit). Only `approve` is barred
@@ -47,8 +48,13 @@ end
 ---@return boolean ok
 ---@return string? error
 local function editable(a, row, options)
-    if not common.reportOpen(row.status) then return false, 'report_locked' end
+    if not common.reportOpen(row.status, row.direct) then return false, 'report_locked' end
     return mdt.can(a, 'reports.edit', target(row.id), options)
+end
+
+local function deletable(row)
+    if row.direct then return row.status == 'draft' end
+    return row.status ~= 'approved'
 end
 
 ---The checked update of report content. After the last preparatory await, under the record lock, it rereads
@@ -59,11 +65,25 @@ end
 ---@param statements table[]
 ---@param extra (fun(a: MdtActor): boolean, string?)?
 local function saveContent(a, id, statements, extra, category)
-    return mdt.records.update(a, 'report', id, statements, { category = category, check = function(live)
-        local ok, why = common.reportContent(id)
+    return mdt.records.update(a, 'report', id, statements, { category = category, check = function(live, env)
+        local ok, why = common.reportContent(id, env)
         if ok and extra then ok, why = extra(live) end
         return ok, why
     end })
+end
+
+---Every transition checks the live owner workflow and expected stage under the same lock as edits.
+---The core then validates the live actor's edit (or review) rights, category, ACL and seal.
+local function saveStatus(a, row, statement, decision)
+    return mdt.records.update(a, 'report', row.id, { statement }, {
+        action = decision and 'approve' or nil,
+        check = function(live, env)
+            local status, direct = common.liveReport(row.id, env)
+            if direct ~= row.direct or status ~= row.status then return false, 'bad_status' end
+            if decision and decision.to == 'approved' and row.author == live.citizenid then return false, 'own_report' end
+            return true
+        end,
+    })
 end
 
 ---Reads the report for a write, holding its record lock (the one checked mutations and docs.lock take).
@@ -76,6 +96,9 @@ local function write(a, data, fn)
     return mdt.records.lock('report', id, function()
         local row = load(id)
         if not row then return nil, 'not_found' end
+        local env, err = mdt.records.envelope('report', id)
+        if not env then return nil, err or 'not_found' end
+        row.status, row.direct = common.reportState(row.status, env.department)
         return fn(row)
     end)
 end
@@ -134,13 +157,13 @@ mdt.callback('records.reports.list', { read = true, perm = 'reports.view' }, fun
     end
     local reviewable = validate.bool(data.reviewable)
     if reviewable then
-        local policy, values = mdt.sqlFilter(a, 'reports.approve', 'report', 'r')
-        where[#where + 1] = "x.status = 'submitted' AND x.author <> ? AND (" .. policy .. ")"
-        params[#params + 1] = a.citizenid
+        local policy, values = common.reviewable(a)
+        where[#where + 1] = policy
         for _, value in ipairs(values) do params[#params + 1] = value end
     end
-    if status then where[#where + 1] = 'x.status = ?'; params[#params + 1] = status end
+    if status then where[#where + 1] = common.reportStatusSQL .. ' = ?'; params[#params + 1] = status end
     if kind then where[#where + 1] = 'x.kind = ?'; params[#params + 1] = kind end
+    if validate.bool(data.week) then where[#where + 1] = 'x.created_at >= NOW() - INTERVAL 7 DAY' end
     if validate.bool(data.mine) then
         where[#where + 1] = "(x.author = ? OR EXISTS (SELECT 1 FROM blue_mdt_reports_people p WHERE p.report_id = x.id AND p.citizenid = ? AND p.role = 'officer'))"
         params[#params + 1], params[#params + 2] = a.citizenid, a.citizenid
@@ -200,17 +223,20 @@ mdt.callback('records.reports.get', { read = true, perm = 'reports.view' }, func
     if not env or not mdt.can(a, 'reports.view', env, { silent = true }) then return nil, 'restricted' end
 
     local silent = { silent = true }
-    local canEdit = common.reportOpen(row.status) and (mdt.can(a, 'reports.edit', env, silent))
-    local approver = (mdt.can(a, 'reports.approve', env, silent))
+    row.status, row.direct = common.reportState(row.status, env.department)
+    local canEdit = common.reportOpen(row.status, row.direct) and (mdt.can(a, 'reports.edit', env, silent))
+    local approver = not row.direct and (mdt.can(a, 'reports.approve', env, silent))
     row.visibility, row.tags, row.department = env.visibility, env.tags, common.department(env.department)
     row.penalCode = common.penalCode()
     row.can = {
         edit = canEdit,
-        submit = canEdit,
+        publish = row.direct and canEdit and row.status == 'draft',
+        draft = row.direct and canEdit and row.status == 'published',
+        submit = not row.direct and canEdit,
         approve = approver and row.status == 'submitted' and row.author ~= a.citizenid,
         ['return'] = approver and row.status == 'submitted',
         reopen = approver and row.status == 'approved',
-        delete = row.status ~= 'approved' and (mdt.can(a, 'reports.delete', env, silent)),
+        delete = deletable(row) and (mdt.can(a, 'reports.delete', env, silent)),
         tags = common.canTag(a, 'reports', env),
     }
     row.author = nil
@@ -502,17 +528,40 @@ mdt.callback('records.reports.charges', { perm = 'reports.edit', maxBytes = 1200
     end)
 end)
 
+-- A police stage is an editorial marker only. It never changes read access, public visibility or edit rights.
+mdt.callback('records.reports.stage', { perm = 'reports.edit' }, function(a, data)
+    local id, status = validate.id(data.id), validate.enum(data.status, STAGE_FROM)
+    if not id or not status then return nil, 'bad_request' end
+    local allowed, why = mdt.can(a, 'reports.edit', target(id))
+    if not allowed then return nil, why end
+
+    return write(a, data, function(row)
+        if not row.direct or row.status ~= STAGE_FROM[status] then return nil, 'bad_status' end
+        local saved, err = saveStatus(a, row, {
+            query = 'UPDATE blue_mdt_reports SET status = ? WHERE id = ?', values = { status, row.id },
+        })
+        if not saved then return nil, err end
+
+        local after = fields(row)
+        after.status = status
+        local label = status == 'published' and 'Published' or 'Marked as draft'
+        common.history(a, 'report', row.id, 'reports.stage', fields(row), after, label, after)
+        common.changed('report', row.id, 'reports.view')
+        return status
+    end)
+end)
+
 mdt.callback('records.reports.submit', { perm = 'reports.edit' }, function(a, data)
     return write(a, data, function(row)
-        if row.status ~= 'draft' and row.status ~= 'returned' then return nil, 'bad_status' end
+        if row.direct or (row.status ~= 'draft' and row.status ~= 'returned') then return nil, 'bad_status' end
         local ok, why = editable(a, row)
         if not ok then return nil, why end
 
         -- Submitting freezes the narrative: inside docs.lock, edits already accepted are saved first and none
         -- lands after the status changes.
         local saved, err = mdt.docs.lock('report', row.id, function()
-            return saveContent(a, row.id, {
-                { query = "UPDATE blue_mdt_reports SET status = 'submitted', submitted_at = NOW() WHERE id = ?", values = { row.id } },
+            return saveStatus(a, row, {
+                query = "UPDATE blue_mdt_reports SET status = 'submitted', submitted_at = NOW() WHERE id = ?", values = { row.id },
             })
         end)
         if not saved then return nil, err end
@@ -531,7 +580,7 @@ mdt.callback('records.reports.review', { perm = 'reports.approve' }, function(a,
     if not step or not note then return nil, 'bad_request' end
 
     return write(a, data, function(row)
-        if row.status ~= step.from then return nil, 'bad_status' end
+        if row.direct or row.status ~= step.from then return nil, 'bad_status' end
         if not mdt.can(a, 'reports.approve', target(row.id)) then return nil, 'no_permission' end
         -- Separation of duties is a workflow rule, not access: nobody approves their own report, super-admins included.
         if step.to == 'approved' and row.author == a.citizenid then return nil, 'own_report' end
@@ -539,14 +588,10 @@ mdt.callback('records.reports.review', { perm = 'reports.approve' }, function(a,
         -- Inside docs.lock: the narrative's accepted edits are saved, the status changes, and every open editor
         -- is rechecked before any queued edit runs, so nothing is written after the step.
         local saved, err = mdt.docs.lock('report', row.id, function()
-            return mdt.records.update(a, 'report', row.id, {
-                { query = "UPDATE blue_mdt_reports SET status = ?, reviewed_by = ?, reviewed_by_name = ?, reviewed_at = NOW(), review_note = NULLIF(?, '') WHERE id = ?",
-                    values = { step.to, a.citizenid, a.name or '', note, row.id } },
-            }, { action = 'approve', check = function(live)
-                if MySQL.scalar.await('SELECT status FROM blue_mdt_reports WHERE id = ?', { row.id }) ~= step.from then return false, 'bad_status' end
-                if step.to == 'approved' and row.author == live.citizenid then return false, 'own_report' end
-                return true
-            end })
+            return saveStatus(a, row, {
+                query = "UPDATE blue_mdt_reports SET status = ?, reviewed_by = ?, reviewed_by_name = ?, reviewed_at = NOW(), review_note = NULLIF(?, '') WHERE id = ?",
+                values = { step.to, a.citizenid, a.name or '', note, row.id },
+            }, step)
         end)
         if not saved then return nil, err end
 
@@ -570,8 +615,8 @@ end)
 
 mdt.callback('records.reports.delete', { perm = 'reports.delete' }, function(a, data)
     return write(a, data, function(row)
-        -- An approved report is reopened before it can be deleted.
-        if row.status == 'approved' then return nil, 'report_locked' end
+        -- Published police reports must be marked as drafts. Approved reports require reopening.
+        if not deletable(row) then return nil, 'report_locked' end
         local pushDeleted = common.deleting('report', row.id, 'reports.view')
 
         local ok, err = mdt.records.delete(a, 'report', row.id, {

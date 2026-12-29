@@ -159,6 +159,16 @@ local function session(a)
         end
     end
 
+    -- The action catalogue is the union of active departments. Creating a
+    -- warrant or sentence also requires the primary department's own grant.
+    local personActions = {}
+    if a.primary and mdt.access.isSteward('person', a.primary) then
+        for _, name in ipairs({ 'warrants.create', 'warrants.request', 'sentences.create',
+            'sentences.reduce', 'people.manage', 'people.negotiations' }) do
+            if own[name] then personActions[name] = true end
+        end
+    end
+
     local mine = {}
     local player = exports.qbx_core:GetPlayer(a.gameSource or a.source)
     local job = player and player.PlayerData.job
@@ -194,6 +204,7 @@ local function session(a)
         me = {
             citizenid = a.citizenid, name = a.name, callsign = profile.callsign, photo = profile.photo,
             status = mdt.units.statusOf(a), superadmin = a.superadmin, primary = a.primary, departments = mine,
+            personActions = personActions,
             rank = mdt.units.rankName(a, a.primary), onduty = #a.departments > 0, jobOnDuty = a.onduty == true, webDesk = a.webDesk,
             job = a.job, grade = a.grade,
         },

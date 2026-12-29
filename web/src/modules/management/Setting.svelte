@@ -1,16 +1,10 @@
 <script>
-    // The kit switch has a generic accessible name. Give it the same name as its visible label.
-    import { Toggle } from '$kit'
+    import Toggle from '$lib/components/Toggle.svelte'
 
     let { label, checked, onchange } = $props()
-
-    function nameSwitch(node) {
-        const control = node.querySelector('[role="switch"]')
-        $effect(() => control?.setAttribute('aria-label', label))
-    }
 </script>
 
-<label class="flex items-center gap-2 text-sm" use:nameSwitch>
+<label class="flex items-center gap-2 text-sm">
     <Toggle {checked} {onchange} />
     {label}
 </label>

@@ -33,7 +33,7 @@ The standard key binding works with ox_lib alone. If available, start `blue_keyb
 
 ### Optional self-hosted website
 
-The website is disabled by default. To use it, add `set blue_mdt_web 1` before `ensure blue_mdt` and restart with the new settings applied. Open [the loopback site](http://127.0.0.1:5215) on the server computer and pair from **F11 → Browser access**. For remote users, follow [the HTTPS and pairing guide](BROWSER.md). The tablet needs no web configuration.
+The website is disabled by default. To use it, add `set blue_mdt_web 1` before `ensure blue_mdt` and restart with the new settings applied. Open [the loopback site](http://127.0.0.1:5215) on the server computer and pair from **F11 → MDT tools → Browser access**. For remote users, follow [the HTTPS and pairing guide](BROWSER.md). The tablet needs no web configuration.
 
 ### Optional Arkser photo storage
 
@@ -53,23 +53,37 @@ Restart the resource after configuration. On a test character, open **My profile
 
 The server sends the screenshot to [Arkser's image API](https://arkser.com/docs/guides/uploading-files/images) and stores the returned URL. Anyone with a public image link can view the file outside the MDT. Removing a link from a record leaves the file in Arkser. Use your workspace to manage retention.
 
-## First department
+## First administrator
 
-The stock configuration reads existing jobs with the types `leo`, `ems`, `doj` and `gov`. It recognises `judge` and `lawyer` by name. A job with a different type can be mapped in the configuration before first start or through **Management → Department → Jobs**. Review matching roles under **Roles**. A job grade marked `isboss` normally gets an administrator role. See the [department guide](DEPARTMENTS.md) for additional templates and the [police management guide](../modules/pd/README.md) for payroll and access rules.
+The stock configuration reads existing jobs with the types `leo`, `ems`, `doj` and `gov`. It recognises `judge` and `lawyer` by name. A job with a different type can be mapped in the configuration before first start or through **Management → Department → Department jobs**. Use the trusted ACE account for setup. A job grade marked `isboss` does not grant MDT administration.
+
+Qualifying employees receive the automatic base role in a fresh department. In **Management → Roles**, assign **Supervisor** or **Command** to named people. Command grants department administrator access. Review the [permissions and assignments guide](../modules/management/README.md#management-and-permissions) before granting access. Only a server super-admin can select or change the automatic role. A manually created department can also have a first administrator before any job is linked. That optional grant is unrestricted until removed.
+
+See the [department guide](DEPARTMENTS.md) for additional templates and the [police management guide](../modules/pd/README.md) for payroll and access rules.
 
 The tablet can rename existing police grades and change the amount Qbox pays each paycheck. It keeps the grade numbers, flags and Qbox files intact. Review payroll changes before saving. If removing the resource, restore any overrides first.
 
 ## Verify the install
 
 1. Confirm that startup reaches the ready message and that the included migrations finished. No manual SQL import is needed. Leave the default module list intact for a first test.
-2. Open **Roster** as a service member, then check **Management → Department** as an administrator. Verify jobs, bosses, grade mappings and the intended sharing rules. Keep **Permissions → Everyone** empty until you have tested department access.
-3. Create a test report in your staging database. Confirm a role with read-only access can see it and a different service without sharing cannot. Check **Permissions → Categories** before granting additional actions. Verify the officer and supervisor workflows with ordinary characters.
+2. Open **Roster** as a service member, then check **Management → Department** as an administrator. Verify minimum grades, the automatic role, individual assignments and the intended sharing rules. Keep **Permissions → Everyone** empty until you have tested department access.
+3. Create a test report in your staging database. Confirm a role with read-only access can see it and a different service without sharing cannot. Check **Permissions → Categories** before granting additional actions. On a police report, check **Save draft**, **Publish** and **Revert to draft**. All three preserve record visibility. For other departments, check the usual submit and approval flow.
 4. Use **Applications → Manage forms** to publish a test form. Open `/law applications` as an eligible civilian. Check the receipt and reviewer feedback. A form restricted to a staff job or role should be absent for other applicants.
 5. If the menu is missing, check the server log, folder name, ACE or job mapping and duty state. If only one button is missing, review its permission or the companion resource. For browser use, open the [configured website](BROWSER.md) and pair from F11. Opening the bundled HTML file directly cannot sign you in.
 
 ## Updating an existing server
 
-Back up the resource, settings and database together. Close active editing sessions and stop the resource before replacing it. Compare the new stock configuration with your local overrides, including the optional modules and job mappings. Keep personal IDs, upload tokens and database settings outside public source control. Start the resource and review the migration messages. Completed department seeds preserve local edits. If you must roll back a schema change, restore the matching resource and database backup together.
+Back up the resource, settings and database together. Close active editing sessions and stop the resource before replacing it. Compare the new stock configuration with your local overrides, including the optional modules and job mappings. Keep personal IDs, upload tokens and database settings outside public source control. Start the resource and review the migration messages. Completed department seeds preserve local edits.
+
+### Upgrade and check access
+
+The first startup converts older departments one at a time. Existing roles retain their IDs. The migration copies inherited rules onto each role and turns qualifying grade assignments into individual roles scoped to the matching jobs. Existing unrestricted assignments stay unrestricted. Old record restrictions retain their previous thresholds. **Converted departments receive no automatic base role.** Review a multi-job employee, a department administrator and an ordinary member before opening access. Select a base role for future employees if needed.
+
+**Use PD Command → Personnel → Employment** for promotions, dismissals and rehiring. With `qbx:setjob_replaces` enabled, `/setjob` can remove and re-add the same job. Removal expires its individual roles. When ending one of several jobs, choose that job under **Remove assignment from** to keep access for the others.
+
+Stock Qbox can omit events for offline characters. The MDT also checks at startup and every five seconds while running. If you use another resource, remove scoped roles first. An offline removal and rehire between checks or while the MDT is stopped can leave the same employment row and restore old access.
+
+For rollback, restore the matching resource and database backup together.
 
 ## Rebuild the editable source
 

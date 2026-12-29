@@ -1,118 +1,186 @@
 <script>
-    // Roles of one department: rank order, the job grades that carry them, and roles given to single people.
-    // Below super-admin, only roles ranked strictly below the editor's own highest role here can be changed.
     import { Button } from '$kit'
-    import Card from '$lib/components/Card.svelte'
-    import Icon from '$lib/components/Icon.svelte'
     import Badge from '$lib/components/Badge.svelte'
-    import Setting from './Setting.svelte'
-    import ColourField from './ColourField.svelte'
-    import { ago } from '$lib/format.js'
-    import { open } from '$lib/router.svelte.js'
-    import { confirm } from '$lib/ui.svelte.js'
+    import Card from '$lib/components/Card.svelte'
+    import Field from '$lib/components/Field.svelte'
+    import Icon from '$lib/components/Icon.svelte'
     import Modal from '$lib/components/Modal.svelte'
     import Pagination from '$lib/components/Pagination.svelte'
+    import RecordPicker from '$lib/components/RecordPicker.svelte'
     import Select from '$lib/components/Select.svelte'
     import TextField from '$lib/components/TextField.svelte'
-    import GuideTitle from '$lib/components/GuideTitle.svelte'
-    import { explain, mcall, save } from './api.js'
+    import { ago } from '$lib/format.js'
+    import { getPage } from '$lib/registry.js'
+    import { open } from '$lib/router.svelte.js'
+    import { can } from '$lib/session.svelte.js'
+    import { confirm } from '$lib/ui.svelte.js'
+    import ColourField from './ColourField.svelte'
+    import Setting from './Setting.svelte'
+    import { administratorSummary, explain, mcall, save } from './api.js'
 
     let { overview, dept = null, version = 0 } = $props()
 
     let editing = $state(null)
-    let grading = $state(null)
-    let members = $state(null)
-    let membersPage = $state(1)
-    const PER_PAGE = 25
-    let membersError = $state(null)
-    let grant = $state({ citizenid: '', role: null })
+    let original = $state('')
+    let grant = $state(null)
+    let removing = $state.raw(null)
+    let removalJob = $state(null)
     let busy = $state(false)
+    let members = $state.raw(null)
+    let membersPage = $state(1)
+    let membersError = $state('')
+    let request = 0
+    const PER_PAGE = 25
+    const pageSize = $derived(members?.perPage || PER_PAGE)
 
-    const roles = $derived([...(dept?.roles ?? [])].sort((a, b) => b.rank - a.rank || a.id - b.id))
-    const gradeLabel = (job) => overview.jobs.find((j) => j.name === job)?.label ?? job
-    const roleOptions = $derived(roles.map((r) => ({ value: r.id, label: `${r.name} (rank ${r.rank})` })))
-    const myRank = $derived(overview.superadmin ? Infinity : (dept?.rank ?? -1))
-    const reach = (role) => overview.superadmin || role.rank < myRank
-    const rankOk = (rank) => rank !== '' && Number(rank) >= 0 && (overview.superadmin || Number(rank) < myRank)
+    // The API calls delegation priority "rank". It never determines the list order or permission grants.
+    const roles = $derived([...(dept?.roles ?? [])].sort((a, b) =>
+        Number(!!b.defaultRole) - Number(!!a.defaultRole) || a.name.localeCompare(b.name)))
+    const base = $derived(roles.find(role => role.defaultRole))
+    const limit = $derived(overview.superadmin ? 1000 : (dept?.rank ?? -1) - 1)
+    const reachable = role => role && role.rank <= limit
+    const canCreate = $derived(dept?.can.roles && limit >= 0)
+    const canSetBase = $derived(dept?.roleBased && overview.superadmin)
+    const current = $derived(roles.find(role => role.id === editing?.id))
+    const otherBase = $derived(base && base.id !== editing?.id)
+    const stale = $derived(editing?.id && (!current || JSON.stringify(roleFields(current)) !== original))
+    const duplicate = $derived(editing && roles.some(role => role.id !== editing.id &&
+        role.name.toLowerCase() === editing.name.trim().toLowerCase()))
+    const priorityValid = $derived(editing && Number.isInteger(editing.rank) && editing.rank >= 0 && editing.rank <= limit)
+    const canSave = $derived(canCreate && editing?.name.trim() && !duplicate && !stale && priorityValid &&
+        (!editing.id || reachable(current)) && JSON.stringify(editing) !== original &&
+        (canSetBase || editing.defaultRole === !!current?.defaultRole) &&
+        !(editing.defaultRole && (editing.admin || otherBase)))
+
+    const canAssign = $derived(dept?.can.assign && dept.jobs.length > 0)
+    const assignable = $derived(roles.filter(role => canAssign && reachable(role) && !role.defaultRole))
+    const options = $derived(assignable.map(role => ({ value: role.id, label: role.name })))
+    const selected = $derived(assignable.find(role => role.id === grant?.role))
+    const searchType = $derived(can('officers.view') ? 'officer' : can('people.view') ? 'person' : null)
+    const citizenid = $derived(grant?.byId ? grant.citizenid.trim().toUpperCase() : grant?.person?.id)
+    const listed = $derived(selected && citizenid && members?.rows.find(row =>
+        row.role === selected.id && row.citizenid === citizenid))
+    const validId = $derived(citizenid && /^[A-Za-z0-9]{1,50}$/.test(citizenid))
+    // A stored job-scoped assignment may be inactive. Reissuing it lets the server check current employment.
+    const canGrant = $derived(selected && validId && (!listed || Array.isArray(listed.jobs)))
+    function jobLabel(name) {
+        const label = overview.jobs.find(job => job.name === name)?.label
+        return label && label.toLowerCase() !== name.toLowerCase() ? label + ' (' + name + ')' : label || name
+    }
 
     async function loadMembers() {
         if (!dept) return
+        const id = ++request
+        const page = membersPage
+        membersError = ''
         try {
-            members = await mcall('management.members', { department: dept.id, page: membersPage, perPage: PER_PAGE })
-            // A page emptied by removals falls back to the last page that has rows.
-            if (members.rows.length === 0 && membersPage > 1 && members.total > 0) {
-                membersPage = Math.ceil(members.total / PER_PAGE)
-                members = await mcall('management.members', { department: dept.id, page: membersPage, perPage: PER_PAGE })
-            }
-            membersError = null
+            const result = await mcall('management.members', { department: dept.id, page, perPage: PER_PAGE })
+            if (id !== request) return
+            const last = Math.max(1, Math.ceil(result.total / (result.perPage || PER_PAGE)))
+            if (page > last) membersPage = last
+            else members = result
         } catch (err) {
-            membersError = explain(err)
+            if (id === request) membersError = explain(err)
         }
     }
 
     $effect(() => {
         version
-        membersPage
-        dept?.id
         loadMembers()
+        return () => { request++ }
     })
 
-    let shownDept = null
-    $effect(() => {
-        if (dept?.id !== shownDept) {
-            shownDept = dept?.id
-            membersPage = 1
+    function roleFields(role) {
+        return {
+            id: role?.id ?? null, name: role?.name ?? '', rank: role?.rank ?? Math.min(1, limit),
+            colour: role?.colour ?? '', admin: !!role?.admin, defaultRole: !!role?.defaultRole,
         }
-    })
+    }
+
+    function edit(role) {
+        editing = roleFields(role)
+        original = JSON.stringify(editing)
+    }
 
     async function saveRole() {
+        if (busy || !canSave) return
+        const { id, name, rank, colour, admin, defaultRole } = editing
+        const effects = []
+        if (admin && !current?.admin) effects.push('Anyone assigned this role will become an administrator. ' + administratorSummary)
+        if (!admin && current?.admin) effects.push('Everyone assigned this role will lose its administrator access.')
+        const baseChanged = defaultRole !== !!current?.defaultRole
+        if (baseChanged) effects.push(defaultRole
+            ? 'Every qualifying ' + dept.short + ' employee will receive this role automatically.'
+            : 'Employees will lose this automatic role. Individual assignments will stay in place.')
         busy = true
-        const { id, name, rank, colour, admin } = editing
-        const done = await save('management.role.save', { id, department: dept.id, name, rank: Number(rank), colour: colour || '', admin }, id ? 'Role saved' : 'Role created')
-        busy = false
-        if (done) editing = null
+        try {
+            if (effects.length && !await confirm({
+                title: 'Change access for ' + name.trim() + '?', body: effects.join(' '),
+                confirm: admin ? 'Enable administrator' : baseChanged ? 'Change base role' : 'Remove administrator access',
+                danger: admin || !!current?.admin || !defaultRole,
+            })) return
+            if (!canSave) return
+            const done = await save('management.role.save', {
+                id, department: dept.id, name: name.trim(), rank, colour, admin, defaultRole,
+            }, id ? 'Role saved' : 'Role created')
+            if (done) editing = null
+        } finally { busy = false }
     }
 
     async function removeRole(role) {
-        const ok = await confirm({ title: `Delete ${role.name}?`, body: 'Everyone with this role will lose it. Its permissions and links to job grades will also be removed.', confirm: 'Delete', danger: true })
-        if (ok) await save('management.role.delete', { id: role.id }, 'Role deleted')
-    }
-
-    function openGrades(role) {
-        const set = {}
-        // Grades of a job the department no longer has are not shown, and the server refuses to save them.
-        for (const { job, grade } of role.grades) if (dept.jobs.some((j) => j.job === job)) set[`${job}:${grade}`] = true
-        grading = { role, set }
-    }
-
-    const gradesOf = (job) => {
-        const info = overview.jobs.find((j) => j.name === job.job)
-        const list = info?.grades.length ? info.grades : Array.from({ length: 11 }, (_, level) => ({ level, name: String(level) }))
-        return list.filter((g) => g.level >= job.minGrade)
-    }
-
-    async function saveGrades() {
+        if (busy || stale || !reachable(role) || !dept.can.roles || (role.defaultRole && !canSetBase)) return
         busy = true
-        const grades = Object.keys(grading.set).filter((k) => grading.set[k]).map((k) => {
-            const at = k.lastIndexOf(':')
-            return { job: k.slice(0, at), grade: Number(k.slice(at + 1)) }
-        })
-        const done = await save('management.role.grades', { id: grading.role.id, grades }, 'Grades saved')
-        busy = false
-        if (done) grading = null
+        try {
+            const ok = await confirm({
+                title: 'Delete ' + role.name + '?',
+                body: (role.defaultRole ? 'Employees will lose their automatic base role. ' : '') +
+                    'This deletes the role, its permissions and every assignment. Job titles and pay stay the same.',
+                confirm: 'Delete role', danger: true,
+            })
+            if (ok && !stale && await save('management.role.delete', { id: role.id }, 'Role deleted')) editing = null
+        } finally { busy = false }
+    }
+
+    function assign(role) {
+        grant = { role: role?.id ?? null, person: null, citizenid: '', byId: !searchType }
     }
 
     async function give() {
-        if (busy || !grant.role || !grant.citizenid.trim()) return
+        if (busy || !canGrant) return
+        const role = selected
+        const target = citizenid
         busy = true
-        const done = await save('management.members.grant', { role: grant.role, citizenid: grant.citizenid.trim().toUpperCase() }, 'Role given')
-        busy = false
-        if (done) grant = { citizenid: '', role: grant.role }
+        try {
+            if (role.admin && !await confirm({
+                title: 'Assign ' + role.name + ' to ' + target + '?', body: administratorSummary,
+                confirm: 'Grant administrator access', danger: true,
+            })) return
+            if (!canGrant || selected.id !== role.id || selected.admin !== role.admin || citizenid !== target) return
+            if (await save('management.members.grant', { role: role.id, citizenid: target }, 'Role assigned')) {
+                grant = null
+                membersPage = 1
+            }
+        } finally { busy = false }
     }
 
-    async function revoke(row) {
-        const ok = await confirm({ title: `Remove ${row.roleName} from ${row.name}?`, confirm: 'Remove role', danger: true })
-        if (ok) await save('management.members.revoke', { role: row.role, citizenid: row.citizenid }, 'Role taken away')
+    function chooseRemoval(row) {
+        removing = { ...row, department: dept.id }
+        removalJob = row.jobs?.length > 1 ? null : ''
+    }
+
+    const removalRole = $derived(roles.find(role => role.id === removing?.role))
+    const canRemove = $derived(removing && removing.department === dept?.id &&
+        dept?.can.assign && reachable(removalRole) && removalJob !== null)
+    async function revoke() {
+        if (busy || !canRemove) return
+        const { role, citizenid, jobs } = removing
+        busy = true
+        try {
+            const done = await save('management.members.revoke', {
+                role, citizenid, expectedJobs: jobs ?? false, ...(removalJob && { revokeJob: removalJob }),
+            }, removalJob ? 'Assignment removed for ' + jobLabel(removalJob) : 'Assignment removed')
+            if (done) removing = null
+        } finally { busy = false }
     }
 </script>
 
@@ -120,126 +188,195 @@
     <p class="text-sm text-dim">Create a department first.</p>
 {:else}
     <div class="cols">
-        <div>
-            <Card title="Individual roles" count={members?.total ?? null}>
-                <p class="text-[13px] text-muted">These roles are in addition to the ones people get from their job grade.</p>
-                {#if dept.can.assign}
-                    <TextField label="Citizen ID" bind:value={grant.citizenid} maxlength={16} onenter={give} />
-                    <div class="flex items-end gap-2">
-                        <Select label="Role" bind:value={grant.role} options={roleOptions.filter((o) => reach(roles.find((r) => r.id === o.value)))} placeholder="Choose a role" class="flex-1" />
-                        <Button size="sm" disabled={busy || !grant.role || !grant.citizenid.trim()} onclick={give}>Give role</Button>
+        <div class="col-span-full">
+            <Card title="Roles" count={roles.length}>
+                {#snippet actions()}
+                    {#if canCreate}
+                        <Button size="sm" disabled={busy} onclick={() => edit()}><Icon name="plus" size={15} /> New role</Button>
+                    {/if}
+                {/snippet}
+                <p class="text-[13px] text-muted">Each role has its own MDT permissions. Promotions never add extra roles. Role names don’t change job titles or pay.</p>
+                {#if dept.roleBased && !base && roles.length}
+                    <p class="text-[13px] text-muted">No automatic base role is set. {canSetBase && canCreate ? 'Edit a role to give it to all qualifying employees.' : 'Only a super-admin can choose one.'}</p>
+                {/if}
+                {#each roles as role (role.id)}
+                    <div class="row flex-wrap">
+                        <div class="flex min-w-0 flex-1 basis-48 flex-wrap items-center gap-2 wrap-anywhere">
+                            {#if role.colour}<span class="size-2 shrink-0 rounded-full" style:background={role.colour}></span>{/if}
+                            <span class="text-[15px] font-semibold">{role.name}</span>
+                            {#if role.defaultRole}<Badge status={{ label: 'Automatic base role', tone: 'green' }} />{/if}
+                            {#if role.admin}<Badge status={{ label: 'Administrator', tone: 'amber' }} />{/if}
+                            {#if !reachable(role) && (dept.can.roles || dept.can.assign)}
+                                <span class="inline-flex items-center gap-1 text-[13px] text-dim"><Icon name="lock" size={13} /> Protected</span>
+                            {/if}
+                        </div>
+                        <div role="group" aria-label={role.name} class="flex flex-wrap items-center gap-1">
+                            {#if canAssign && reachable(role) && !role.defaultRole}
+                                <Button variant="subtle" size="sm" disabled={busy} onclick={() => assign(role)}>Assign</Button>
+                            {/if}
+                            <Button variant="subtle" size="sm" onclick={() => open('permissions', { department: dept.id, role: role.id })}>Permissions</Button>
+                            {#if dept.can.roles && reachable(role)}
+                                <Button variant="subtle" size="sm" disabled={busy} onclick={() => edit(role)}>Edit</Button>
+                            {/if}
+                        </div>
                     </div>
+                {:else}
+                    <p class="text-sm text-dim">No roles yet.{canCreate ? ' Create one, then choose its permissions.' : ''}</p>
+                {/each}
+            </Card>
+
+            <Card title="Individual assignments" count={members?.total ?? null}>
+                {#snippet actions()}
+                    {#if options.length}
+                        <Button size="sm" variant="subtle" disabled={busy} onclick={() => assign()}>Assign role</Button>
+                    {/if}
+                {/snippet}
+                {#if !dept.jobs.length}
+                    <p class="text-[13px] text-muted">Link a job in Department before assigning roles.</p>
+                {:else if dept.can.assign && !options.length}
+                    <p class="text-[13px] text-muted">No roles are available for you to assign individually.</p>
+                {:else}
+                    <p class="text-[13px] text-muted">Job-specific assignments apply while a listed job is active and still qualifies. Later jobs aren’t added automatically.</p>
                 {/if}
                 {#if membersError}
                     <p class="text-sm text-danger" role="alert">{membersError}</p>
                     <div><Button size="sm" variant="subtle" onclick={loadMembers}>Try again</Button></div>
-                {:else if !members}
-                    <p class="text-sm text-dim">Loading…</p>
+                {:else if !members || members.page !== membersPage}
+                    <p class="text-sm text-dim" role="status">Loading assignments…</p>
                 {:else if members.total === 0}
-                    <p class="text-sm text-dim">No one has an individual role yet.</p>
+                    <p class="text-sm text-dim">No individual assignments yet.</p>
                 {:else}
-                    {#each members.rows as row (`${row.role}:${row.citizenid}`)}
-                        <div class="row">
-                            <button class="min-w-0 flex-1 text-left wrap-anywhere hover:underline" onclick={() => open('officer', { citizenid: row.citizenid })}>
-                                <span class="text-sm font-semibold">{row.name}</span>
-                                <span class="sub"><span>{row.citizenid}</span><span class="font-semibold text-muted">{row.roleName}</span></span>
-                                <span class="sub">{#if row.grantedBy}<span>Given by {row.grantedBy}</span>{/if}{#if row.at}<span>{ago(row.at)}</span>{/if}</span>
-                            </button>
-                            {#if dept.can.assign && reach(roles.find((r) => r.id === row.role) ?? { rank: Infinity })}
-                                <Button variant="danger" size="sm" onclick={() => revoke(row)}>Remove role</Button>
+                    {#each members.rows as row (row.role + ':' + row.citizenid)}
+                        {@const role = roles.find(role => role.id === row.role)}
+                        <div class="row flex-wrap" role="group" aria-label={row.name + ' · ' + row.roleName}>
+                            <div class="min-w-0 flex-1 basis-40 wrap-anywhere">
+                                {#if can('officers.view') && getPage('officer')}
+                                    <button class="text-left text-sm font-semibold hover:underline" onclick={() => open('officer', { citizenid: row.citizenid })}>{row.name}</button>
+                                {:else}
+                                    <span class="text-sm font-semibold">{row.name}</span>
+                                {/if}
+                                <p class="sub">{row.citizenid}</p>
+                            </div>
+                            <div class="min-w-0 flex-1 basis-44 wrap-anywhere">
+                                <p class="text-sm font-semibold">{row.roleName}</p>
+                                {#if Array.isArray(row.jobs)}
+                                    <p class="sub">{row.jobs.length ? 'Jobs · ' + row.jobs.map(jobLabel).join(', ') : 'No jobs in scope'}</p>
+                                {:else}
+                                    <p class="sub" style:color="var(--tone-amber)">Unrestricted until removed</p>
+                                {/if}
+                            </div>
+                            <p class="sub min-w-0 flex-1 basis-36 wrap-anywhere">
+                                {#if row.grantedBy}<span>Assigned by {row.grantedBy}</span>{/if}
+                                {#if row.at}<span>{ago(row.at)}</span>{/if}
+                            </p>
+                            {#if dept.can.assign && reachable(role)}
+                                <Button variant="danger" size="sm" disabled={busy} onclick={() => chooseRemoval(row)}>Remove</Button>
                             {/if}
                         </div>
                     {/each}
-                    {#if members.total > PER_PAGE}
-                        <Pagination page={membersPage} perPage={PER_PAGE} total={members.total} onchange={(p) => (membersPage = p)} />
+                    {#if members.total > pageSize}
+                        <Pagination page={membersPage} perPage={pageSize} total={members.total} onchange={page => membersPage = page} />
                     {/if}
                 {/if}
-            </Card>
-        </div>
-
-        <div class="wide">
-            <Card title="Roles" count={roles.length}>
-                {#snippet actions()}
-                    {#if dept.can.roles && (overview.superadmin || myRank > 0)}
-                        <Button variant="subtle" size="sm" onclick={() => (editing = { id: null, name: '', rank: Math.max(0, Math.min(roles[0] ? roles[0].rank + 1 : 0, myRank - 1)), colour: '', admin: false })}><Icon name="plus" size={15} /> New role</Button>
-                    {/if}
-                {/snippet}
-                <p class="text-[13px] text-muted">Higher ranks inherit permissions from lower ranks. Administrators have every permission unless it’s denied.</p>
-                {#each roles as role (role.id)}
-                    <div class="row flex-wrap">
-                        <span class="w-14 text-[13px] text-muted">Rank {role.rank}</span>
-                        <div class="min-w-0 flex-1 basis-32 wrap-anywhere">
-                            <div class="flex flex-wrap items-center gap-2">
-                                {#if role.colour}<span class="size-2 rounded-full" style:background={role.colour}></span>{/if}
-                                <span class="text-[15px] font-semibold">{role.name}</span>
-                                {#if role.admin}<Badge status={{ label: 'Administrator', tone: 'blue' }} />{/if}
-                            </div>
-                            <p class="sub">
-                                {#each role.grades as g}
-                                    <span>{gradeLabel(g.job)} grade {g.grade} ({g.job})</span>
-                                {:else}
-                                    <span>No job grades assigned. Give this role individually.</span>
-                                {/each}
-                            </p>
-                        </div>
-                        {#if dept.can.roles && reach(role)}
-                            <div class="flex items-center gap-1">
-                                <Button variant="subtle" size="sm" onclick={() => openGrades(role)}>Grades</Button>
-                                <Button variant="subtle" size="sm" onclick={() => (editing = { id: role.id, name: role.name, rank: role.rank, colour: role.colour ?? '', admin: role.admin })}>Edit</Button>
-                                <Button variant="danger" size="sm" onclick={() => removeRole(role)}>Delete</Button>
-                            </div>
-                        {:else if dept.can.roles}
-                            <span class="text-[13px] text-dim">{role.rank === myRank ? 'Your rank' : 'Above your rank'}</span>
-                        {/if}
-                    </div>
-                {:else}
-                    <p class="text-sm text-dim">No roles yet. Create a role to set its permissions.</p>
-                {/each}
             </Card>
         </div>
     </div>
 {/if}
 
 {#if editing}
-    <Modal title={editing.id ? 'Edit role' : 'New role'} width={460} onclose={() => (editing = null)}>
-        <TextField label="Name" bind:value={editing.name} maxlength={48} />
-        <GuideTitle department={dept} taken={roles.filter(r => r.id !== editing.id).map(r => r.name)} onchoose={title => editing.name = title} />
+    <Modal title={editing.id ? 'Edit role' : 'New role'} width={500} draftKey={false} onclose={() => { if (!busy) editing = null }}>
         <div class="flex gap-3">
-            <TextField class="flex-1" label="Rank" type="number" bind:value={editing.rank} hint={overview.superadmin ? 'Higher ranks inherit permissions from lower ranks.' : `Choose a rank below your own (${myRank}).`} />
-            <ColourField bind:value={editing.colour} />
+            <TextField class="flex-1" label="Role name" placeholder="BCSO or Command" bind:value={editing.name}
+                maxlength={48} disabled={busy} error={duplicate ? 'This department already has a role with that name.' : null} />
+            <ColourField bind:value={editing.colour} disabled={busy} />
         </div>
-        <Setting label="Administrator" checked={editing.admin} onchange={(v) => (editing.admin = v)} />
-        <p class="text-[13px] text-muted">Administrators have every permission unless it’s denied.</p>
+        <p class="text-[13px] text-muted">Set this role’s access in Permissions. The name has no effect on job title or pay.</p>
+        {#if canSetBase}
+            <fieldset disabled={busy || otherBase || editing.admin} class="disabled:opacity-60">
+                <Setting label="Automatic base role" checked={editing.defaultRole} onchange={value => editing.defaultRole = value} />
+            </fieldset>
+            <p class="text-[13px] text-muted">
+                {#if otherBase}Only one base role is allowed. Turn it off for {base.name} first.
+                {:else if editing.admin}An administrator role can’t be the base role.
+                {:else}All qualifying {dept.short} employees receive this role automatically.{/if}
+            </p>
+        {:else if editing.defaultRole}
+            <p class="text-sm text-muted">Only a super-admin can turn off automatic assignment for this role.</p>
+        {/if}
+        <fieldset disabled={busy || editing.defaultRole} class="disabled:opacity-60">
+            <Setting label="Administrator" checked={editing.admin} onchange={value => editing.admin = value} />
+        </fieldset>
+        {#if editing.defaultRole}
+            <p class="text-[13px] text-muted">A base role can’t grant administrator access.</p>
+        {:else}
+            <p class="text-[13px] text-muted" class:notice={editing.admin} style:--tone="var(--tone-amber)">{administratorSummary}</p>
+        {/if}
+        <details>
+            <summary tabindex="0" class="label cursor-pointer">Advanced{#if !priorityValid}<span class="ml-2 text-danger">Check priority</span>{/if}</summary>
+            <Field class="mt-3" label="Delegation priority" error={!priorityValid ? 'Enter a whole number from 0 to ' + limit + '.' : null}
+                hint="Managers can only edit or assign roles below their own priority. A higher value adds no permissions.">
+                <input class="h-9 w-28 px-3 text-sm" type="number" min="0" max={limit} step="1" bind:value={editing.rank} disabled={busy} />
+            </Field>
+        </details>
+        {#if stale}<p role="alert" class="text-sm text-danger">This role changed. Close the editor and reopen it to review the latest settings.</p>{/if}
         {#snippet footer()}
-            <Button variant="subtle" onclick={() => (editing = null)}>Cancel</Button>
-            <Button disabled={busy || !editing.name.trim() || !rankOk(editing.rank)} onclick={saveRole}>{editing.id ? 'Save changes' : 'Create role'}</Button>
+            {#if current && reachable(current) && dept.can.roles && (!current.defaultRole || canSetBase)}
+                <Button class="mr-auto" variant="danger" disabled={busy || stale} onclick={() => removeRole(current)}>Delete role</Button>
+            {/if}
+            <Button variant="subtle" disabled={busy} onclick={() => editing = null}>Cancel</Button>
+            <Button disabled={busy || !canSave} onclick={saveRole}>{editing.id ? 'Save changes' : 'Create role'}</Button>
         {/snippet}
     </Modal>
 {/if}
 
-{#if grading}
-    <Modal title="Grades for {grading.role.name}" width={560} onclose={() => (grading = null)}>
-        {#if dept.jobs.length === 0}
-            <p class="text-sm text-dim">Add a job under Department before choosing grades.</p>
+{#if removing && removing.department === dept?.id}
+    <Modal title={'Remove ' + removing.roleName + ' from ' + removing.name + '?'} width={480} draftKey={false} onclose={() => { if (!busy) removing = null }}>
+        {#if removing.jobs?.length > 1}
+            <Select label="Remove assignment from" placeholder="Choose a job" bind:value={removalJob} disabled={busy}
+                options={[...removing.jobs.map(job => ({ value: job, label: jobLabel(job) })), { value: '', label: 'All listed jobs' }]} />
+            {#if removalJob}
+                <p class="text-sm text-muted">They keep this role for {removing.jobs.filter(job => job !== removalJob).map(jobLabel).join(', ')}.</p>
+            {:else}
+                <p class="text-sm text-muted">This role currently covers {removing.jobs.map(jobLabel).join(', ')}.</p>
+            {/if}
+        {:else if removing.jobs?.length}
+            <p class="text-sm text-muted">This removes the assignment for {jobLabel(removing.jobs[0])}.</p>
         {:else}
-            <p class="text-sm text-muted">Select every job grade that should get this role automatically.</p>
+            <p class="text-sm text-muted">This removes an unrestricted assignment. A new assignment will require a qualifying department job.</p>
         {/if}
-        {#each dept.jobs as job (job.job)}
-            <fieldset class="part">
-                <legend class="label mb-2">{gradeLabel(job.job)}</legend>
-                <div class="flex flex-wrap gap-2">
-                    {#each gradesOf(job) as g (g.level)}
-                        {@const key = `${job.job}:${g.level}`}
-                        <button class="chip h-auto! min-h-7 whitespace-normal! wrap-anywhere" class:on={grading.set[key]} aria-pressed={!!grading.set[key]} onclick={() => (grading.set[key] = !grading.set[key])}>{g.name} ({g.level})</button>
-                    {:else}
-                        <span class="text-sm text-dim">No grades meet the minimum for this job.</span>
-                    {/each}
-                </div>
-            </fieldset>
-        {/each}
+        {#if removalRole?.defaultRole}<p class="text-sm text-muted">Qualifying employees keep the automatic base role.</p>{/if}
         {#snippet footer()}
-            <Button variant="subtle" onclick={() => (grading = null)}>Cancel</Button>
-            <Button disabled={busy} onclick={saveGrades}>Save grades</Button>
+            <Button variant="subtle" disabled={busy} onclick={() => removing = null}>Cancel</Button>
+            <Button variant="danger" disabled={busy || !canRemove} onclick={revoke}>Remove assignment</Button>
+        {/snippet}
+    </Modal>
+{/if}
+
+{#if grant}
+    <Modal title="Assign role" width={480} draftKey={false} onclose={() => { if (!busy) grant = null }}>
+        {#if grant.byId}
+            <TextField label="Citizen ID" bind:value={grant.citizenid} maxlength={50} disabled={busy} onenter={give}
+                error={citizenid && !validId ? 'Use only letters and numbers.' : null} />
+        {:else}
+            <RecordPicker label="Employee" types={[searchType]} bind:value={grant.person} placeholder="Search by name or citizen ID" disabled={busy} />
+        {/if}
+        {#if searchType}
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <Button size="sm" variant="subtle" disabled={busy} onclick={() => grant.byId = !grant.byId}>{grant.byId ? 'Search by name' : 'Enter citizen ID'}</Button>
+                {#if !grant.byId && citizenid}<span class="text-[13px] text-muted">{citizenid}</span>{/if}
+            </div>
+        {/if}
+        <Select label="Role" bind:value={grant.role} {options} placeholder="Choose a role" disabled={busy} />
+        <p class="text-sm text-muted">The employee must hold a qualifying {dept.short} job. This assignment applies only to their current matching jobs.</p>
+        {#if selected?.admin}<p class="notice" style:--tone="var(--tone-amber)">{administratorSummary}</p>{/if}
+        {#if Array.isArray(listed?.jobs)}
+            <p class="text-[13px] text-muted wrap-anywhere" role="status">{listed.jobs.length ? 'Already listed for ' + listed.jobs.map(jobLabel).join(', ') + '.' : 'No jobs in scope.'} Assigning again updates the jobs only if the old assignment is inactive.</p>
+        {:else if listed}
+            <p class="text-[13px] text-muted" role="status">This assignment has no job restriction. Remove it first to limit the role to current jobs.</p>
+        {/if}
+        {#snippet footer()}
+            <Button variant="subtle" disabled={busy} onclick={() => grant = null}>Cancel</Button>
+            <Button disabled={busy || !canGrant} onclick={give}>Assign role</Button>
         {/snippet}
     </Modal>
 {/if}

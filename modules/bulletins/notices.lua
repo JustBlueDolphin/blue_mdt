@@ -336,8 +336,8 @@ mdt.callback('bulletins.notices.acknowledge', { perm = 'bulletins.view' }, funct
     return receive(a, data, true)
 end)
 
--- Pending is a current-roster comparison. Match exact role ids from grade mappings
--- and individual grants, including offline staff. A historical receipt is retained
+-- Pending is a current-roster comparison. Match exact role ids for each qualifying
+-- job, including offline staff. A historical receipt is retained
 -- even if its owner has left the audience. This never authorises a live callback.
 local function roster(row)
     local directory = mdt.directory.all()
@@ -347,9 +347,9 @@ local function roster(row)
     if err then return nil, err end
     if not next(members) then return {} end
 
-    -- members.of reports the best job per department. A lower-ranked second job
-    -- can qualify for a different audience. Fetch the mappings in two batches,
-    -- never a pair of queries per person. A deny in any membership still wins.
+    -- members.of reports one job per department. Another job can qualify for a
+    -- different audience. Check each job independently, including denials in
+    -- other departments that would be active while working that job.
     local ids, roles, manual = {}, {}, {}
     for cid in pairs(members) do ids[#ids + 1] = cid end
     for id, owner in pairs(directory) do
@@ -357,12 +357,30 @@ local function roster(row)
             if id == row.department or role.effective[VIEW] == false then roles[#roles + 1] = role end
         end
     end
-    local grants = MySQL.query.await('SELECT role_id, citizenid FROM blue_mdt_role_members WHERE citizenid IN (?)', { ids })
+    local grants = MySQL.query.await([[SELECT role_id, citizenid, job_scope FROM blue_mdt_role_members
+        WHERE citizenid IN (?) AND job_scope IS NULL]], { ids })
     local jobs = MySQL.query.await("SELECT citizenid, `group` AS job, grade FROM player_groups WHERE type = 'job' AND citizenid IN (?)", { ids })
     if not grants or not jobs then return nil, 'notice_unavailable' end
     for _, grant in ipairs(grants) do
-        manual[grant.citizenid] = manual[grant.citizenid] or {}
-        manual[grant.citizenid][grant.role_id] = true
+        -- Only legacy NULL grants apply independently of employment. The
+        -- directory already validates scoped assignments when it loads them.
+        if grant.job_scope == nil then
+            manual[grant.citizenid] = manual[grant.citizenid] or {}
+            manual[grant.citizenid][grant.role_id] = true
+        end
+    end
+
+    local function held(role, cid, job, grade)
+        if manual[cid] and manual[cid][role.id] then return true end
+        local owner = directory[role.department]
+        local minimum = owner.jobs[job]
+        if not minimum or grade < minimum then return false end
+        if owner.roleBased then
+            local scope = role.jobMembers and role.jobMembers[cid]
+            return role.defaultRole or (scope and scope[job])
+        end
+        local grades = role.grades[job]
+        return grades and grades[grade]
     end
 
     local function eligible(cid, job, grade)
@@ -370,9 +388,7 @@ local function roster(row)
         local belongs = minimum and grade >= minimum
         local granted, matches = dept.everyone and dept.everyone[VIEW], not row.role
         for _, role in ipairs(roles) do
-            local min = directory[role.department].jobs[job]
-            local grades = role.grades[job]
-            if min and grade >= min and grades and grades[grade] or manual[cid] and manual[cid][role.id] then
+            if held(role, cid, job, grade) then
                 if role.effective[VIEW] == false then return false end
                 belongs = true -- remaining roles are in the owning department
                 if role.id == row.role then matches = true end

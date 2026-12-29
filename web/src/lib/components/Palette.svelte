@@ -11,7 +11,7 @@
     import { grouped, lookup, parseSearch } from '../search.js'
     import { tagById } from '../tags.svelte.js'
     import Icon from './Icon.svelte'
-    import Modal from './Modal.svelte'
+    let { onclose } = $props()
 
     let query = $state('')
     let records = $state.raw([])
@@ -21,6 +21,7 @@
     let tag = $state(null)
     let input = $state()
     let list = $state()
+    let detail = $state()
     let enter = false
     const parsed = $derived(parseSearch(query))
     const local = $derived.by(() => {
@@ -40,7 +41,29 @@
     })
     const items = $derived(grouped([...local, ...records], parsed.query))
 
-    $effect(() => { input?.focus() })
+    $effect(() => {
+        if (tag) detail?.querySelector('button')?.focus()
+        else input?.focus()
+    })
+
+    function navigateSearch(event) {
+        if (event.defaultPrevented || event.isComposing || ui.dialogs) return
+        if (event.key === 'Escape' && tag) {
+            event.preventDefault()
+            tag = null
+        } else if (event.key === 'Tab') {
+            const host = input?.closest('.find-host')
+            if (!host?.contains(event.target)) return
+            const controls = [...host.querySelectorAll('input, button:enabled:not([tabindex="-1"])')]
+            if (!event.shiftKey && event.target === controls.at(-1)) {
+                event.preventDefault()
+                input.focus()
+            } else if (event.shiftKey && event.target === input) {
+                event.preventDefault()
+                controls.at(-1)?.focus()
+            }
+        }
+    }
     $effect(() => {
         const generation = session.generation
         const term = parsed
@@ -90,18 +113,19 @@
     function go(item) {
         if (!item) return
         if (item.type === 'tag') { tag = item; return }
-        ui.palette = false
+        onclose()
         item.go()
     }
 
     function openTag(page) {
         const id = Number(tag.id)
-        ui.palette = false
+        onclose()
         open(page, page === 'reports' ? { tag: id } : { section: 'tags', tag: id })
     }
 
     async function onkeydown(event) {
         if (event.isComposing) return
+        if (tag) return
         if (event.key === 'Enter') {
             event.preventDefault()
             if (busy && !local.some(row => row.title.toLowerCase() === parsed.query.toLowerCase())) enter = true
@@ -116,36 +140,85 @@
     }
 </script>
 
-{#if tag}
-    <Modal title="Tag" width={460} draftKey={false} onclose={() => tag = null}>
-        <h2 class="font-semibold wrap-anywhere">{tag.title}</h2>
-        <p class="text-sm text-muted wrap-anywhere">{tag.subtitle || 'No description added.'}</p>
-        {#snippet footer()}
-            <Button variant="subtle" onclick={() => tag = null}>Back to search</Button>
-            {#if getPage('reports')}
-                <Button onclick={() => openTag('reports')}>View tagged reports</Button>
+<svelte:window onkeydowncapture={navigateSearch} />
+<div class="search-box">
+    <Icon name="search" size={19} />
+    <input bind:this={input} bind:value={query} {onkeydown} maxlength="64"
+        aria-label="Search anything" autocomplete="off" spellcheck="false" data-no-draft
+        role="combobox" aria-autocomplete="list" aria-expanded={!tag} aria-controls={tag ? undefined : 'search-results'}
+        aria-activedescendant={!tag && items[index] ? 'search-option-' + index : undefined}
+        placeholder="Search everything…" aria-describedby={tag ? undefined : 'search-hint'} />
+    <button type="button" class="close-search" title="Close search (Esc)" aria-label="Close search" onclick={onclose}><Icon name="x" size={16}/></button>
+</div>
+<div class="search-dropdown">
+    {#if tag}
+        <div class="tag-detail" bind:this={detail}>
+            <h2 class="font-semibold wrap-anywhere">{tag.title}</h2>
+            <p class="text-sm text-muted wrap-anywhere">{tag.subtitle || 'No description added.'}</p>
+            <div class="flex flex-wrap gap-2">
+                <Button size="sm" variant="subtle" onclick={() => tag = null}>Back to search</Button>
+                {#if getPage('reports')}
+                    <Button size="sm" onclick={() => openTag('reports')}>View tagged reports</Button>
+                {/if}
+                {#if getPage('management') && can('tags.manage')}
+                    <Button size="sm" variant="subtle" onclick={() => openTag('management')}>Manage tag</Button>
+                {/if}
+            </div>
+        </div>
+    {:else}
+        <div id="search-results" role="listbox" aria-label="Search results" class="results" bind:this={list} aria-busy={busy}>
+            {#each items as item, i (item.key)}
+                {#if items[i - 1]?.group !== item.group}<p class="label px-2 pt-2">{item.group}</p>{/if}
+                <button type="button" role="option" id={'search-option-' + i} aria-selected={i === index}
+                    tabindex="-1" class="row shrink-0" class:sel={i === index} onclick={() => go(item)}>
+                    <Icon name={item.icon} size={16} />
+                    <span class="min-w-0 flex-1 truncate font-semibold">{item.title}</span>
+                    {#if item.subtitle}<span class="max-w-[45%] truncate text-xs text-muted">{item.subtitle}</span>{/if}
+                </button>
+            {:else}
+                {#if !busy && !error}<p class="px-2 py-2 text-sm text-muted">{parsed.query ? 'Nothing found.' : 'Type a name, plate, ID or page.'}</p>{/if}
+            {/each}
+        </div>
+        <p id="search-hint" class="hint text-xs text-muted" aria-live="polite">
+            {error || (busy ? 'Searching…' : '@ People   ·   # Records   ·   > Actions')}
+            {#if !busy && !error && items.length}
+                <span class="sr-only">{items.length} results. {items[index]?.title}. Arrow keys select, Enter opens.</span>
+                <span class="key-help" aria-hidden="true">↑ ↓ Select   ·   Enter Open</span>
             {/if}
-            {#if getPage('management') && can('tags.manage')}
-                <Button variant="subtle" onclick={() => openTag('management')}>Manage tag</Button>
-            {/if}
-        {/snippet}
-    </Modal>
-{:else}
-<Modal title="Search" width={600} onclose={() => (ui.palette = false)}>
-    <input bind:this={input} bind:value={query} {onkeydown} maxlength="64" class="h-11 shrink-0 px-4 text-[15px]"
-        aria-label="Search anything" placeholder="People, plates, reports, tags, applications or actions" />
-    <div class="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto" bind:this={list}>
-        {#each items as item, i (item.key)}
-            {#if items[i - 1]?.group !== item.group}<p class="label px-1 pt-2">{item.group}</p>{/if}
-            <button class="row shrink-0" class:sel={i === index} onclick={() => go(item)}>
-                <Icon name={item.icon} size={16} />
-                <span class="min-w-0 flex-1 truncate font-semibold">{item.title}</span>
-                {#if item.subtitle}<span class="max-w-[45%] truncate text-xs text-muted">{item.subtitle}</span>{/if}
-            </button>
-        {:else}
-            {#if !busy && !error}<p class="px-1 py-2 text-sm text-dim">{parsed.query ? 'Nothing found.' : 'Type a name, plate, id or page.'}</p>{/if}
-        {/each}
-    </div>
-    <p class="text-xs text-muted" aria-live="polite">{error || (busy ? 'Searching…' : 'Start with @ for people, # for records or > for actions. Arrow keys choose, Enter opens.')}</p>
-</Modal>
-{/if}
+        </p>
+    {/if}
+</div>
+
+<style>
+    .search-box {
+        display:flex; align-items:center; gap:11px; height:40px; padding:0 8px 0 12px;
+        border-radius:6px; background:var(--well); color:var(--text-muted);
+        box-shadow:inset 0 0 0 1.5px var(--accent-mark);
+    }
+    .search-box :global(svg) { flex:none; }
+    .search-box input {
+        min-width:0; flex:1; height:100%; padding:0; outline:0;
+        background:none; box-shadow:none; border:none; color:var(--text); font-size:15px; font-weight:500;
+    }
+    .close-search { display:grid; place-items:center; height:28px; width:28px; border-radius:var(--radius-sm); }
+    .close-search:hover { background:var(--card-hover); color:var(--text); }
+    .search-dropdown {
+        position:absolute; top:calc(100% + 7px); left:0; z-index:38;
+        width:100%; max-height:min(545px,calc(100vh / var(--scale) - var(--bar-height) - 38px));
+        background:var(--pop); color:var(--text); border:1px solid var(--border-strong);
+        box-shadow:var(--frame); border-radius:var(--radius);
+        display:flex; flex-direction:column; overflow:hidden; overscroll-behavior:contain;
+    }
+    .results, .tag-detail {
+        min-height:0; display:flex; flex-direction:column; overflow-y:auto; padding:8px; gap:4px;
+        overscroll-behavior:contain; scrollbar-width:thin;
+    }
+    .tag-detail { padding:15px; gap:12px; }
+    .results .row { gap:10px; min-height:39px; padding:8px 10px; text-align:left; border-radius:var(--radius-sm); }
+    .results .row.sel { background:var(--chosen); }
+    .results .row.sel :global(svg) { color:var(--accent-light); }
+    .hint { flex:none; padding:11px 15px; display:flex; gap:8px; justify-content:space-between; border-top:1px solid var(--line); white-space:pre-wrap; }
+    :global(.narrow) .search-dropdown { width:calc(100% + 108px); left:-44px; }
+    :global(.narrow) .key-help { display:none; }
+    @media (max-width:570px) { .search-box { height:38px; } .search-box input { font-size:14px; } }
+</style>

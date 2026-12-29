@@ -270,7 +270,14 @@ return function(shared)
             if input[key] ~= nil and not validate.int(input[key], range[1], range[2]) then return nil, 'bad_settings' end
         end
         local updated = cleanSettings(input)
+        if input.voterRole ~= nil and not updated.voterRole then return nil, 'stale' end
         local changes = mdt.audit.diff(settings, updated)
+        -- audit.diff walks the new keys. Clearing just the default role also
+        -- needs to persist, including when every numeric setting is unchanged.
+        if settings.voterRole and not updated.voterRole then
+            changes = changes or {}
+            changes.voterRole = { settings.voterRole }
+        end
         if not changes then return settings end
         MySQL.query.await('INSERT INTO blue_mdt_legislation_settings (`key`, `value`) VALUES (?, ?) ON DUPLICATE KEY UPDATE `value` = VALUES(`value`)', { 'process', json.encode(updated) })
         settings = updated

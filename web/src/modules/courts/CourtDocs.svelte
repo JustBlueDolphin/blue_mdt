@@ -1,6 +1,7 @@
 <script>
     // Court documents the viewer may see: filters by type, status and case, "mine" for parties.
-    import { Button, Toggle } from '$kit'
+    import { Button } from '$kit'
+    import Toggle from '$lib/components/Toggle.svelte'
     import { throttledReload } from '$lib/reload.js'
     import { call, onPush } from '$lib/api.js'
     import { ago } from '$lib/format.js'

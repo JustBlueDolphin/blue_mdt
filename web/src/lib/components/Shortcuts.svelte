@@ -12,7 +12,7 @@
         ...(current?.querySelector('.search input') ? [['/', 'Search this page']] : []),
         ...(current?.querySelector('table') ? [['↑  ↓', 'Move between rows']] : []),
         ...(current?.querySelector('.ProseMirror') ? [['Ctrl S', 'Save a revision']] : []),
-        ...(session.mode === 'mdt' ? [['Ctrl K', 'Search anything'], ['Alt S', 'My status and callsign'], ['Alt P', 'Pin or unpin tab']] : []),
+        ...(session.mode === 'mdt' ? [['Ctrl K', 'Search anything'], ['Alt P', 'Pin or unpin tab']] : []),
         ['Tab / Shift Tab', 'Next or previous control'], ['Enter', 'Open or choose'],
         ...(website ? [] : [['Ctrl Tab / Ctrl Shift Tab', 'Next or previous tab'], ['Ctrl W', 'Close tab']]), ['M', 'All pages'],
         ['Drag / Esc', 'Move a tab or cancel the move'], ['Side buttons / Alt ← →', 'Go back or forward'],

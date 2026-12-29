@@ -34,7 +34,7 @@
     })
 </script>
 
-<p class="wrap-anywhere text-sm text-muted">Choose a lower-ranked member who does not already hold {unit.name}.</p>
+<p class="wrap-anywhere text-sm text-muted">Choose a member below your job grade who does not already hold {unit.name}.</p>
 <SearchInput placeholder={police ? 'Find an eligible officer' : 'Find an eligible member'} bind:value={search} delay={180} onsearch={find} />
 {#if error}
     <p role="alert" class="text-sm text-danger">{error}</p>
@@ -48,7 +48,7 @@
                 <Avatar src={officer.photo} name={officer.name} size={34} />
                 <span class="min-w-0 flex-1">
                     <strong class="block truncate">{officer.name}</strong>
-                    <span class="sub"><span>{officer.role}</span><span>{officer.callsign || officer.citizenid}</span></span>
+                    <span class="sub">{#if officer.jobTitle}<span>{officer.jobTitle}</span>{/if}<span>{officer.callsign || officer.citizenid}</span></span>
                 </span>
                 <Icon name="right" size={16} />
             </button>

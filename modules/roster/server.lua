@@ -8,7 +8,7 @@ local services <const> = { police = 0, doj = 0, ems = 0, civil = 0, lawyer = 0 }
 mdt.permission('roster.view', 'See the roster', 'List department members and open officer profiles.', {
     category = 'Department', default = services,
 })
-mdt.permission('roster.directory', 'See the DPS directory', 'On duty, see names, work roles, callsigns and duty indicators across public service departments.', {
+mdt.permission('roster.directory', 'See the DPS directory', 'On duty, see names, job titles, callsigns and duty indicators across public service departments.', {
     category = 'Department', default = services,
 })
 
@@ -53,27 +53,43 @@ local function presence()
     return { online = online, duty = duty, players = players, shifts = shifts }
 end
 
--- Mirror members.of and members.owner before filtering departments. Pick the
--- strongest grade-mapped job, then the best role including individual grants.
--- External searches and results only use the role earned through the job.
+-- Mirror members.of and members.owner before filtering departments. Qbox
+-- seniority selects the displayed job independently of access role priority.
+-- Only legacy grade titles may be searched or displayed outside a department.
 local base <const> = [[WITH raw_memberships AS (
-    SELECT pg.citizenid, dj.department_id, role.id AS role_id, COALESCE(role.`rank`, 0) AS `rank`, 1 AS via_job,
-        CONCAT(pg.`group`, ':', pg.grade) AS grade_key,
-        ROW_NUMBER() OVER (PARTITION BY pg.citizenid, dj.department_id
-            ORDER BY COALESCE(role.`rank`, 0) DESC, pg.`group`, role.id IS NULL, role.id) AS job_order
-    FROM blue_mdt_department_jobs dj JOIN player_groups pg ON pg.type = 'job' AND pg.`group` = dj.job AND pg.grade >= dj.min_grade
-    LEFT JOIN blue_mdt_role_grades rg ON rg.job = pg.`group` AND rg.grade = pg.grade
-    LEFT JOIN blue_mdt_roles role ON role.id = rg.role_id AND role.department_id = dj.department_id
+    SELECT pg.citizenid, dj.department_id, pg.`group` AS job, pg.grade, COALESCE(d.access_version, 0) AS access_version
+    FROM blue_mdt_department_jobs dj JOIN blue_mdt_departments d ON d.id = dj.department_id
+    JOIN player_groups pg ON pg.type = 'job' AND pg.`group` = dj.job AND BINARY pg.`group` = dj.job AND pg.grade >= dj.min_grade
+), job_roles AS (
+    SELECT j.citizenid, j.department_id, role.id AS role_id, COALESCE(role.`rank`, 0) AS `rank`,
+        CONCAT(j.job, ':', j.grade) AS grade_key, CASE WHEN j.access_version <> 1 THEN role.id END AS public_role_id,
+        ROW_NUMBER() OVER (PARTITION BY j.citizenid, j.department_id
+            ORDER BY CASE WHEN j.access_version = 1 THEN j.grade ELSE COALESCE(role.`rank`, 0) END DESC,
+                BINARY j.job, COALESCE(role.`rank`, 0) DESC, role.id IS NULL, role.id) AS job_order
+    FROM raw_memberships j
+    LEFT JOIN blue_mdt_role_grades rg ON j.access_version <> 1 AND rg.job = j.job AND rg.grade = j.grade
+    LEFT JOIN blue_mdt_roles role ON role.department_id = j.department_id
+        AND (role.id = rg.role_id OR (j.access_version = 1 AND role.is_default = 1))
+), assignments AS (
+    SELECT citizenid, department_id, role_id, `rank`, grade_key, public_role_id, 1 AS via_job
+    FROM job_roles WHERE job_order = 1
     UNION ALL
-    SELECT rm.citizenid, role.department_id, role.id, role.`rank`, 0, NULL, 1
+    SELECT rm.citizenid, role.department_id, role.id, role.`rank`, NULL, NULL, 0
     FROM blue_mdt_role_members rm JOIN blue_mdt_roles role ON role.id = rm.role_id
+    WHERE rm.job_scope IS NULL OR EXISTS (
+        SELECT 1 FROM raw_memberships j
+        WHERE j.access_version = 1 AND j.department_id = role.department_id
+            AND j.citizenid = rm.citizenid AND BINARY j.citizenid = rm.citizenid
+            AND CASE WHEN JSON_VALID(rm.job_scope) THEN
+                JSON_TYPE(rm.job_scope) = 'ARRAY' AND JSON_CONTAINS(rm.job_scope, JSON_QUOTE(j.job)) ELSE 0 END
+    )
 ), candidates AS (
     SELECT citizenid, department_id, role_id, `rank`,
         MAX(via_job) OVER (PARTITION BY citizenid, department_id) AS employed,
         MAX(grade_key) OVER (PARTITION BY citizenid, department_id) AS grade_key,
-        MAX(CASE WHEN via_job = 1 THEN role_id END) OVER (PARTITION BY citizenid, department_id) AS job_role_id,
+        MAX(public_role_id) OVER (PARTITION BY citizenid, department_id) AS job_role_id,
         ROW_NUMBER() OVER (PARTITION BY citizenid, department_id ORDER BY `rank` DESC, role_id IS NULL, role_id) AS priority
-    FROM raw_memberships WHERE job_order = 1
+    FROM assignments
 ), memberships AS (
     SELECT * FROM candidates WHERE priority = 1
 ), owners AS (
@@ -135,7 +151,8 @@ local function selectPage(a, data, page, view, live)
     end
     local total = MySQL.scalar.await(base:format('COUNT(*)', policy) .. filters, params) or 0
     if total <= page.offset then return {}, total end
-    local fields = 'p.citizenid, m.department_id, COALESCE(title.`rank`, 0) AS `rank`, title.name AS role_name'
+    local fields = [[p.citizenid, m.department_id, m.grade_key, r.department_id AS owner_id,
+        COALESCE(title.`rank`, 0) AS `rank`, title.name AS role_name]]
     local order = ' ORDER BY p.citizenid IN (?) DESC, COALESCE(title.`rank`, 0) DESC, p.citizenid, m.department_id LIMIT ? OFFSET ?'
     params[#params + 1], params[#params + 2], params[#params + 3] = live.online, page.perPage, page.offset
     return MySQL.query.await(base:format(fields, policy) .. filters .. order, params) or {}, total
@@ -155,7 +172,11 @@ local function rowsFor(a, view, live, selected)
         local cid, id = item.citizenid, item.department_id
         local member, env = members[cid], envelopes[cid]
         local membership = access.membership(member, id)
-        if not membership or not env or not view.byId[id] then return nil, 'stale' end
+        if not membership or not env or not view.byId[id] or env.department ~= item.owner_id then return nil, 'stale' end
+        -- A job or assignment may have changed between the page and profile
+        -- reads. Never attach a different title or priority to a search hit.
+        local gradeKey = membership.job and (membership.job .. ':' .. membership.grade)
+        if gradeKey ~= item.grade_key then return nil, 'stale' end
         local key = id .. ':' .. cid
         local row = {
             key = key, citizenid = cid, name = member.name, callsign = member.callsign, department = view.byId[id],
@@ -163,18 +184,17 @@ local function rowsFor(a, view, live, selected)
             canOpen = false, canEdit = false,
         }
         if a.superadmin or view.granted[id] then
+            if membership.role ~= item.role_name or membership.rank ~= item.rank then return nil, 'stale' end
             local rights = access.rights(a, member, id)
             if not rights.canOpen or not mdt.can(a, 'officers.view', env) then return nil, 'stale' end
             row.canOpen, row.canEdit = true, rights.canEdit
-            row.role, row.rank = membership.role, membership.rank
             row.photo, row.lastSeen = member.photo, member.lastSeen
             row.status = row.onDuty and mdt.units.statusOf(live.players[cid]) or 'offduty'
         elseif not view.directory or not membership.job or mdt.access.guarded(env)
             or (env.visibility ~= 'internal' and env.visibility ~= 'public') then
             return nil, 'stale'
         end
-        local jobTitle = mdt.members.jobTitle(membership)
-        if jobTitle ~= row.role then row.jobTitle = jobTitle end
+        row.jobTitle = mdt.members.jobTitle(membership)
         rows[#rows + 1] = row
     end
     return rows

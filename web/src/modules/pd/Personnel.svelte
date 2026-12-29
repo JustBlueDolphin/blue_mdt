@@ -21,9 +21,10 @@
     let roles = $state()
     let error = $state(null)
     const member = $derived(file?.member)
-    const assigned = $derived(file?.roles.filter(role => role.grade || role.manual) ?? [])
-    const withinRank = role => role.rank < data.can.rank
-    const available = $derived(file?.roles.filter(role => !role.grade && !role.manual && withinRank(role)) ?? [])
+    const byName = (a, b) => a.name.localeCompare(b.name)
+    const assigned = $derived(file?.roles.filter(role => role.grade || role.manual).sort(byName) ?? [])
+    const canDelegate = role => session.me?.superadmin || role.rank < data.can.rank
+    const available = $derived(file?.roles.filter(role => !role.defaultRole && !role.grade && !role.manual && canDelegate(role)).sort(byName) ?? [])
     const issuable = $derived(file ? issueOptions(data.catalog, file) : [])
     const outcome = key => outcomes.find(o => o.value === key)?.label
     const order = { expired: 0, due: 1, active: 2, revoked: 3 }
@@ -52,7 +53,8 @@
         // Snapshot the displayed version and person. A directory push must never redirect an open form.
         if (updating) return
         edit(kind, { file, catalog: data.catalog, available, entry: item, resetPage: () => page = 1,
-            reviewRoles: () => roles?.scrollIntoView({ block: 'center' }) })
+            reviewRoles: file.can.assign && assigned.some(role => role.manual && canDelegate(role))
+                ? () => roles?.scrollIntoView({ block: 'center' }) : null })
     }
 </script>
 
@@ -69,8 +71,9 @@
             <div class="min-w-0 flex-1 basis-52">
                 <h2 class="wrap-anywhere text-xl font-bold">{member.name}</h2>
                 <div class="facts">
-                    <span>{member.jobTitle || member.role || 'Member'}</span>
-                    {#if member.jobTitle && member.role && member.jobTitle !== member.role}<span>Access role · {member.role}</span>{/if}
+                    {#if member.jobTitle}<span>{member.jobTitle}</span>{/if}
+                    {#if assigned.length === 1}<span>Access role · {assigned[0].name}</span>
+                    {:else if assigned.length > 1}<span>{assigned.length} MDT roles</span>{/if}
                     {#if member.callsign}<span>{member.callsign}</span>{/if}
                     <span>{member.citizenid}</span>
                     <StatusPill value={member.status} />
@@ -161,11 +164,14 @@
                             <div class="min-w-0 flex-1">
                                 <strong class="wrap-anywhere text-sm">{role.name}</strong>
                                 <div class="sub">
-                                    <span>Rank {role.rank}</span>
-                                    <span>{role.grade && role.manual ? 'Job grade and individual' : role.grade ? 'Job grade' : 'Individual'}</span>
+                                    {#if role.grade}<span>{role.defaultRole ? 'Department default' : 'Automatic'}</span>{/if}
+                                    {#if role.manual}
+                                        <span class="wrap-anywhere">{role.jobs?.length ? 'Assigned for ' + role.jobs.join(', ') : 'Assigned without a job restriction'}</span>
+                                    {/if}
+                                    {#if file.can.assign}<span>Delegation priority {role.rank}</span>{/if}
                                 </div>
                             </div>
-                            {#if file.can.assign && role.manual && withinRank(role)}
+                            {#if file.can.assign && role.manual && canDelegate(role)}
                                 <Button variant="subtle" size="sm" disabled={updating} onclick={() => show('remove', role)}>Remove role</Button>
                             {/if}
                         </div>

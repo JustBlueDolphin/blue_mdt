@@ -5,7 +5,7 @@ import { drainEditors } from './editorLifecycle.js'
 import { toast } from './ui.svelte.js'
 import { call } from './api.js'
 import { getPage, homePage } from './registry.js'
-import { localLayout, recentFirst, snapshot } from './workspace.js'
+import { docked, localLayout, recentFirst, snapshot } from './workspace.js'
 import { session } from './session.svelte.js'
 
 const MAX_TABS = 12
@@ -221,7 +221,7 @@ export function restore(start) {
     const saved = Array.isArray(layout.tabs) ? layout.tabs.slice(0, MAX_TABS) : []
     router.lists = []
     router.reading = ['Small', 'Normal', 'Large'].includes(layout.reading) ? layout.reading : 'Normal'
-    router.dock = layout.dock === true
+    router.dock = docked(layout)
     router.recent = Array.isArray(layout.recent) ? layout.recent.filter(r => typeof r?.type === 'string' && typeof r.id === 'string').slice(0, 10) : []
     const seen = new Set()
     router.tabs = saved.filter((t) => t && getPage(t.page) && !getPage(t.page).shortcut).map((t) => {
@@ -242,7 +242,7 @@ let timer, pending
 function save() {
     const key = storageKey()
     if (!key || !session.me.onduty && !session.me.superadmin) return
-    const layout = snapshot(router, Date.now())
+    const layout = snapshot(router, Date.now(), session.layout)
     const text = JSON.stringify(layout)
     try { storage.setItem(key, text) } catch { /* also sent to the server */ }
     clearTimeout(timer)

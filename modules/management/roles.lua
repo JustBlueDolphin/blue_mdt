@@ -23,7 +23,8 @@ return function(shared)
         local colour = data.colour ~= nil and data.colour ~= '' and validate.colour(data.colour) or nil
         if not roleName or not rank then return nil, 'bad_request' end
         if data.colour ~= nil and data.colour ~= '' and not colour then return nil, 'bad_colour' end
-        local isAdmin = validate.bool(data.admin)
+        if data.admin ~= nil and type(data.admin) ~= 'boolean' then return nil, 'bad_request' end
+        if data.defaultRole ~= nil and type(data.defaultRole) ~= 'boolean' then return nil, 'bad_request' end
 
         local deptId
         if roleId then
@@ -36,31 +37,46 @@ return function(shared)
         end
 
         return change(a, data, deptId, 'roles.manage', function(after)
+            local role = roleId and after.roles[roleId]
+            if roleId and not role then return nil, 'not_found' end
+            if after.roleBased and data.grades ~= nil then return nil, 'no_permission' end
+
+            -- A rename must preserve the automatic role. Only a server administrator
+            -- may change who receives a role simply by qualifying for employment.
+            local wasDefault = role and role.defaultRole or false
+            local defaultRole = data.defaultRole
+            if defaultRole == nil then defaultRole = wasDefault end
+            local isAdmin = data.admin
+            if isAdmin == nil then isAdmin = role and role.admin or false end
+            if defaultRole ~= wasDefault and (not after.roleBased or not a.superadmin) then return nil, 'no_permission' end
+            if defaultRole then
+                if isAdmin then return nil, 'bad_request' end
+                for id, other in pairs(after.roles) do
+                    if id ~= roleId and other.defaultRole then return nil, 'default_exists' end
+                end
+            end
             if nameTaken(after, roleName, roleId) then return nil, 'name_taken' end
 
-            if roleId then
-                local role = after.roles[roleId]
-                if not role then return nil, 'not_found' end
-
-                local changes = mdt.audit.diff({ name = role.name, rank = role.rank, admin = role.admin, colour = role.colour },
-                    { name = roleName, rank = rank, admin = isAdmin, colour = colour })
-                role.name, role.rank, role.admin, role.colour = roleName, rank, isAdmin, colour
+            if role then
+                local changes = mdt.audit.diff({ name = role.name, rank = role.rank, admin = role.admin, colour = role.colour, defaultRole = wasDefault },
+                    { name = roleName, rank = rank, admin = isAdmin, colour = colour, defaultRole = defaultRole })
+                role.name, role.rank, role.admin, role.colour, role.defaultRole = roleName, rank, isAdmin, colour, defaultRole
 
                 return {
-                    statements = { { query = "UPDATE blue_mdt_roles SET name = ?, `rank` = ?, colour = NULLIF(?, ''), is_admin = ? WHERE id = ? AND department_id = ?",
-                        values = { roleName, rank, colour or '', isAdmin and 1 or 0, roleId, deptId } } },
+                    statements = { { query = "UPDATE blue_mdt_roles SET name = ?, `rank` = ?, colour = NULLIF(?, ''), is_admin = ?, is_default = ? WHERE id = ? AND department_id = ?",
+                        values = { roleName, rank, colour or '', isAdmin and 1 or 0, defaultRole and 1 or 0, roleId, deptId } } },
                     action = 'management.role.edit', summary = ('Role %s changed'):format(roleName),
                     details = { role = roleId, changes = changes },
                 }
             end
 
-            after.roles[0] = { id = 0, name = roleName, rank = rank, colour = colour, admin = isAdmin, own = {}, grades = {} }
+            after.roles[0] = { id = 0, name = roleName, rank = rank, colour = colour, admin = isAdmin, defaultRole = defaultRole, own = {}, grades = {} }
 
             return {
-                statements = { { query = "INSERT INTO blue_mdt_roles (department_id, name, `rank`, colour, is_admin) VALUES (?, ?, ?, NULLIF(?, ''), ?)",
-                    values = { deptId, roleName, rank, colour or '', isAdmin and 1 or 0 } } },
+                statements = { { query = "INSERT INTO blue_mdt_roles (department_id, name, `rank`, colour, is_admin, is_default) VALUES (?, ?, ?, NULLIF(?, ''), ?, ?)",
+                    values = { deptId, roleName, rank, colour or '', isAdmin and 1 or 0, defaultRole and 1 or 0 } } },
                 action = 'management.role.create', summary = ('Role %s created'):format(roleName),
-                details = { name = roleName, rank = rank, admin = isAdmin },
+                details = { name = roleName, rank = rank, admin = isAdmin, defaultRole = defaultRole },
             }
         end)
     end)
@@ -72,6 +88,7 @@ return function(shared)
 
         return change(a, data, role.department, 'roles.manage', function(after)
             if not after.roles[roleId] then return nil, 'not_found' end
+            if after.roles[roleId].defaultRole and not a.superadmin then return nil, 'no_permission' end
             after.roles[roleId] = nil
             for _, held in pairs(after.grants) do held[roleId] = nil end
 
@@ -102,6 +119,7 @@ return function(shared)
         end
 
         return change(a, data, role.department, 'roles.manage', function(after, dept)
+            if after.roleBased then return nil, 'no_permission' end
             local target = after.roles[roleId]
             if not target then return nil, 'not_found' end
             for job in pairs(grades) do

@@ -1,7 +1,7 @@
 // Role-level access only. The server also applies individual denials, record policies and duty rules.
 import { effective, effectOf, valueOf } from './matrix.js'
 
-export const labels = { inherit: 'Inherit', grant: 'Allow', deny: 'Deny' }
+export const labels = { inherit: 'Default', grant: 'Allow', deny: 'Deny' }
 const codes = { inherit: 0, grant: 1, deny: 2 }
 export const keyOf = (id, permission) => id + '|' + permission
 export const recovery = new Set(['management.view', 'permissions.manage'])
@@ -15,8 +15,8 @@ export function rulesFor(data) {
 
 function lock(data, role, name) {
     if (!data.canEdit) return 'You have view-only access.'
-    if (!role.editable) return 'At or above your rank.'
-    if (!data.superadmin && !data.held[name]) return 'You do not hold this permission.'
+    if (!role.editable || (!data.superadmin && role.rank >= data.rank)) return 'Protected role. You can edit only roles with lower priority than yours.'
+    if (!data.superadmin && !data.held[name]) return 'You need this permission yourself to change it for another role.'
     return ''
 }
 
@@ -33,28 +33,25 @@ export function reconcile(data, edits) {
         }
         const current = effectOf(role.own[edit.permission])
         if (current === edit.to) { resolved++; continue }
-        const conflict = edit.from !== current || edit.rank !== role.rank || edit.title !== role.name
+        const conflict = edit.from !== current || edit.rank !== role.rank || edit.title !== role.name ||
+            edit.admin !== !!role.admin || edit.defaultRole !== !!role.defaultRole
         if (conflict) changed++
         pending[key] = { ...edit, conflict, current }
     }
     return { pending, removed, resolved, changed }
 }
 
-// Denials inherited from a lower rank take precedence over direct grants and admin defaults.
-// A same-rank peer contributes to the next rank but never supplies this role's own decision.
-function outcome(role, name, value, sources) {
+// This is one role's contribution. An employee's other roles are evaluated when checking that person.
+function outcome(role, name, value) {
     const own = effectOf(role.own[name])
     const denied = value === false
     const allowed = value === true || (!!role.admin && !denied)
-    const overridden = denied && own === 'grant'
-    const source = denied
-        ? own === 'deny' ? role : sources.deny
-        : value === true ? own === 'grant' ? role : sources.grant : null
-    const reason = source?.id === role.id ? 'Set here'
-        : source ? (overridden ? 'Blocked by ' : 'From ') + source.name
+    const source = own !== 'inherit' ? role.id : value === true ? 'everyone' : undefined
+    const reason = source === role.id ? 'Set here'
+        : source === 'everyone' ? 'From Everyone'
         : allowed ? 'Administrator default' : 'No rule applies'
     return {
-        own, allowed, overridden, source: source?.id, reason,
+        own, allowed, source, reason,
         state: denied ? 'denied' : allowed ? 'allowed' : 'unset',
         label: denied ? 'Denied' : allowed ? 'Allowed' : 'Not granted',
     }
@@ -76,18 +73,10 @@ export function previewAccess(data, pending) {
     const cells = {}, counts = {}, edits = [], impacts = [], blockers = []
     for (const permission of permissions) {
         const name = permission.name
-        const sources = data.everyone?.[name] ? { grant: { id: 'everyone', name: 'Everyone' } } : {}
         const totals = counts[name] = { allowed: 0, edited: 0, denied: 0, locked: 0 }
-        let level, here = {}
         for (const role of roles) {
-            if (level !== role.rank) {
-                Object.assign(sources, here)
-                here = {}
-                level = role.rank
-            }
             const key = keyOf(role.id, name)
-            const result = outcome(role, name, preview[role.id][name], sources)
-            if (result.own !== 'inherit') here[result.own] = role
+            const result = outcome(role, name, preview[role.id][name])
             const before = original[role.id][name]
             const wasAllowed = before === true || (!!role.admin && before !== false)
             const change = pending[key]
@@ -100,12 +89,8 @@ export function previewAccess(data, pending) {
             if (cell.state === 'denied') { role.denied++; totals.denied++ }
             if (cell.lock) totals.locked++
             if (change) { edits.push(cell); role.edited++; totals.edited++ }
-            if (cell.changed) {
-                impacts.push(cell)
-                if (!data.superadmin && role.rank > data.rank && !cell.allowed) {
-                    blockers.push(role.name + ' is above your rank and would lose “' + permission.label + '”.')
-                }
-            }
+            if (cell.changed) impacts.push(cell)
+            if (change && cell.lock) blockers.push(role.name + ' · ' + cell.lock)
         }
     }
     if (edits.some(c => recovery.has(c.permission.name)) &&
@@ -123,7 +108,8 @@ export function updateEdit(cell, effect, pending) {
     const { key, role, permission } = cell
     const from = cell.change?.from ?? cell.own
     if (from === effect) delete pending[key]
-    else pending[key] = { role: role.id, rank: role.rank, title: role.name, permission: permission.name, from, to: effect }
+    else pending[key] = { role: role.id, rank: role.rank, title: role.name, admin: !!role.admin, defaultRole: !!role.defaultRole,
+        permission: permission.name, from, to: effect }
 }
 
 export function payload(data, edits) {

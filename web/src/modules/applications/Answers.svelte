@@ -43,12 +43,12 @@
     }
 </script>
 
-<div class="flex flex-col gap-5" bind:this={root}>
+<div class="flex flex-col" bind:this={root}>
     {#each questions as question, i}
         {@const key = 'q' + (i + 1)}
         {@const id = uid + '-' + key}
         {@const hint = errors[key] ? id + '-error' : undefined}
-        <fieldset class="min-w-0" onfocusout={event => blur(event, key, question)} onfocusin={() => delete errors[key]}>
+        <fieldset class="min-w-0" onfocusout={event => blur(event, key, question)}>
             <legend class="mb-2 text-sm font-semibold wrap-anywhere">
                 {i + 1}. {question.label}
                 <span class="text-xs font-normal text-muted">{question.required ? '(required)' : '(optional)'}</span>
@@ -87,7 +87,10 @@
                     required={question.required} aria-invalid={!!errors[key]} aria-describedby={hint}
                     oninput={() => delete errors[key]} bind:value={answers[key]} />
             {/if}
-            {#if errors[key]}<p class="mt-1 text-sm text-danger" id={hint} role="alert">{errors[key]}</p>{/if}
+            <!-- Reserve the space between questions so validation never shifts the next click. -->
+            <div class="min-h-6 pt-1">
+                {#if errors[key]}<p class="text-sm text-danger" id={hint} role="alert">{errors[key]}</p>{/if}
+            </div>
         </fieldset>
     {/each}
 </div>

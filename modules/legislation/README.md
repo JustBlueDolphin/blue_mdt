@@ -6,15 +6,15 @@ Works with the `courts` module (module F); either can run alone.
 - **Bills**: title, rich text in the shared editor (`legislation.bill`), structured charges (code, title, class, fine,
   jail months, points, wording). Kinds: a new law, an amendment (starts from the law's live charges) or a repeal.
 - **Process**: draft → review → vote → passed / rejected → enacted. Review can be switched off in game (Bills →
-  Process). Every step checks its own permission on the bill. Voters are named people or "a role and above",
+  Process). Every step checks its own permission on the bill. Choose named people or holders of one exact role,
   with a quorum, a majority and a deadline per bill. The server decides the vote, when the deadline passes or
   everyone has voted (or a reviewer closes it early). One vote per voter, enforced by the votes table's key.
   Ballots and every close run one at a time on the bill's lock, so every accepted ballot is in the result.
 - **City Hall to justice** (`handover.lua`): a department of type `civil` drafts and submits. Submitting hands the bill
   to the justice department in the same step (always to review, also when review is off), and City Hall keeps read
   access. Justice then treats it as its own bill. Returning it needs a reason and puts owner and access back as they
-  were. Voters, quorum, majority and hours come from the process settings; with no default voter role, everyone from
-  the lowest justice rank that may vote. Restricted, sealed and access-tagged bills are not handed over (`bill_restricted`).
+  were. The process settings supply the voter role, quorum, majority and voting period. With no voter role set,
+  the server checks justice members for `bills.vote` when voting opens. Restricted, sealed and access-tagged bills stay with the drafter (`bill_restricted`).
 - **Frozen text**: the bill text is written in draft only (the doc type's `canEdit`). Opening the vote holds the
   bill and its editor rooms (`mdt.docs.lock`): what the editor accepted is saved first, then the text is frozen
   into `vote_html` in the same step as the status change. A bill with no text is refused. The law gets that text.
@@ -32,25 +32,24 @@ Works with the `courts` module (module F); either can run alone.
 
 ## Permissions
 
-Category **Legislation**. Defaults are `{ department type = minimum rank }`. Department admin roles hold all of
-them in their own department.
+These are initial direct grants in fresh departments. Under **Department → Permissions → Legislation**, check each role and **Everyone**. An explicit denial wins. A person on a bill’s voter list still needs `bills.vote`.
 
-| Permission | Default | What it allows |
+| Permission | Initial role | What it allows |
 | --- | --- | --- |
-| `laws.view` | police, doj, ems, civil, lawyer 0 | Read laws and the penal code in the MDT, link them with `#` (the portal needs no permission) |
-| `laws.create` | doj 2 | Enact a bill that creates a new law (with `bills.enact`) |
-| `laws.edit` | doj 2 | Enact a bill that amends or repeals a law (with `bills.enact`) |
-| `laws.publish` | doj 2 | Laws are public records. Needed to enact a new law |
-| `laws.access` / `laws.seal` | doj 2 / none | Who can see a law. Sealing (unused by default) |
-| `bills.view` | doj 0 | List and read bills, their votes and results |
-| `bills.create` | doj 1 | Draft a bill, amendment or repeal |
-| `bills.edit` | doj 1 | Edit drafts, send to review / the vote (when review is off), withdraw |
-| `bills.review` | doj 2 | Open the vote, return to draft, reject, close a vote early. Needs no `bills.edit` |
-| `bills.vote` | doj 1 | Vote, when you are in the bill's electorate |
-| `bills.enact` | doj 2 | Sign a passed bill into law with an effective date |
-| `bills.delete` | doj 2 | Delete draft, withdrawn or rejected bills (enacted ones are kept) |
-| `bills.access` / `bills.seal` / `bills.publish` | doj 2 / none / doj 2 | As for other records |
-| `legislation.manage` | doj 2 | Set the process: review on/off, default voter role, quorum, majority, vote length |
+| `laws.view` | Every department’s base | Read laws and the penal code in the MDT and link them with `#`. Portal reading needs no staff permission. |
+| `laws.create` / `laws.edit` | DOJ Supervisor | Enact a new law or amend an existing one with `bills.enact` |
+| `laws.publish` | DOJ Supervisor | Publish a new law on enactment |
+| `laws.access` | DOJ Supervisor | Manage access to a law |
+| `laws.seal` / `bills.seal` | None | Seal laws or bills |
+| `bills.view` | DOJ base | Read bills, votes and results |
+| `bills.create` | DOJ Supervisor | Draft a bill, amendment or repeal |
+| `bills.edit` | DOJ Supervisor | Edit drafts, submit for review or voting, and withdraw |
+| `bills.review` | DOJ Supervisor | Open the vote, return to draft, reject or close a vote early without `bills.edit` |
+| `bills.vote` | DOJ Supervisor | Vote when listed in the electorate |
+| `bills.enact` | DOJ Supervisor | Sign a passed bill into law with an effective date |
+| `bills.delete` | DOJ Supervisor | Delete draft, withdrawn or rejected bills |
+| `bills.access` / `bills.publish` | DOJ Supervisor | Manage access or make a bill public |
+| `legislation.manage` | DOJ Supervisor | Choose review settings, voter role, quorum, majority and vote length |
 
 ## Record types
 
@@ -97,8 +96,7 @@ readers denied the law refresh their public charges too).
 
 ## Known limits
 
-- Electorates are capped at 200 voters. A role electorate is everyone at or above that role's rank in its
-  department when the vote opens.
+- The server fixes the electorate when voting opens, with a maximum of 200 voters. A role selection includes eligible holders of that exact role, including offline members. Priority alone never adds someone.
 - A deadline is checked every 30 s, so a vote can stay open up to 30 s past it.
 - The repeal of a whole law repeals its charges at the effective time. The law page then shows "Repealed".
 - Charge codes are uppercase letters, digits, dots, dashes and spaces, up to 24 characters.

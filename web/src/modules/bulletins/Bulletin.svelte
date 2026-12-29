@@ -1,6 +1,7 @@
 <script>
     // One bulletin: details, pin and expiry, the text in the shared editor, tags and access, and backlinks.
-    import { Button, Toggle } from '$kit'
+    import { Button } from '$kit'
+    import Toggle from '$lib/components/Toggle.svelte'
     import { call, onPush } from '$lib/api.js'
     import { ago, date } from '$lib/format.js'
     import { readingReceipt } from './seen.js'

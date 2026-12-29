@@ -73,7 +73,7 @@
                 <div class="flex flex-col gap-1">
                     <h2 class="font-semibold">Staff sign-in</h2>
                     <p id="pair-help" class="text-sm text-muted">
-                        Open the MDT in game. Select <strong class="font-semibold text-text">Browser access</strong> on the right toolbar to get a one-time code.
+                        Open the MDT in game. Select the arrow beside your name, then <strong class="font-semibold text-text">Browser access</strong> to get a one-time code.
                     </p>
                 </div>
                 <form method="post" autocomplete="off" data-no-draft class="flex flex-col gap-3" onsubmit={pair}>

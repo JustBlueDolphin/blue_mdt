@@ -1,1 +1,1 @@
-import{Et as e,Gt as t,Kt as n,Vt as r,p as i}from"./api.js";import{t as a}from"./Badge.js";function o(o,s){n(s,!0);{let t=r(()=>i(s.value));a(o,{get status(){return e(t)}})}t()}export{o as t};
+import{Et as e,Ht as t,J as n,Kt as r,Nt as i,Qt as a,gt as o,kt as s,p as c,qt as l,vt as u}from"./api.js";import{t as d}from"./Badge.js";var f=u(`<span class="unit-state"><!></span>`);function p(u,p){l(p,!0);var m=f(),h=i(m);{let n=t(()=>c(p.value));d(h,{get status(){return e(n)}})}a(m),s(()=>n(m,`data-radio`,p.value)),o(u,m),r()}export{p as t};

@@ -1,21 +1,32 @@
 <script>
     import { Button } from '$kit'
     import { call, onPush, WARRANT_STATUS } from './api.js'
-    import { open } from '$lib/router.svelte.js'
+    import { consumeIntent, open } from '$lib/router.svelte.js'
     import { ago, dateTime } from '$lib/format.js'
     import { throttledReload } from '$lib/reload.js'
-    import { can } from '$lib/session.svelte.js'
+    import { can, session } from '$lib/session.svelte.js'
     import Badge from '$lib/components/Badge.svelte'
     import Chips from '$lib/components/Chips.svelte'
     import DataTable from '$lib/components/DataTable.svelte'
     import Icon from '$lib/components/Icon.svelte'
     import RefChip from '$lib/components/RefChip.svelte'
     import ChargeForm from './ChargeForm.svelte'
+    import { warrantRights } from './negotiations.js'
 
+    let { tab } = $props()
     let status = $state('open')
+    let linkVersion = $state(0)
+    let nextLink = 0
+    $effect.pre(() => {
+        if (consumeIntent(tab?.key)?.open) {
+            status = 'open'
+            linkVersion = ++nextLink
+        }
+    })
     let creating = $state(false)
     let table = $state()
-    const rights = $derived({ warrant: can('warrants.create'), askWarrant: can('warrants.request') })
+    const rights = $derived(warrantRights(session.me, can))
+    const canStart = $derived(can('people.view') && (rights.warrant || rights.askWarrant))
     const columns = [
         { key: 'title', label: 'Warrant' },
         { key: 'citizenid', label: 'Citizen', width: '260px' },
@@ -34,10 +45,10 @@
 <div class="page">
     <header class="card head">
         <h1 class="flex-1">Warrants</h1>
-        {#if can('people.view') && (rights.warrant || rights.askWarrant)}<Button onclick={() => (creating = true)}><Icon name="plus" size={16} /> New warrant</Button>{/if}
+        {#if canStart}<Button onclick={() => (creating = true)}><Icon name="plus" size={16} /> New warrant</Button>{/if}
         <div class="flex w-full"><Chips {options} value={status} onchange={(v) => (status = v)} /></div>
     </header>
-    <DataTable bind:this={table} key={status} {columns} load={(p) => call('people.records', { ...p, kind: 'warrant', status })} onrowclick={(row) => open('people-warrant', { id: row.id })}
+    <DataTable bind:this={table} key={status + ':' + linkVersion} {columns} load={(p) => call('people.records', { ...p, kind: 'warrant', status })} onrowclick={(row) => open('people-warrant', { id: row.id })}
         empty={status === 'requested' ? 'No warrant waits for a judge.' : 'No warrants here that you may read.'}>
         {#snippet cell(row, column)}
             {@const state = row.display_status ?? row.status}
@@ -58,4 +69,4 @@
     </DataTable>
 </div>
 
-{#if creating}<ChargeForm kind="warrant" {rights} onclose={() => (creating = false)} onsaved={({ id }) => { creating = false; open('people-warrant', { id }) }} />{/if}
+{#if creating && canStart}<ChargeForm kind="warrant" {rights} onclose={() => (creating = false)} onsaved={({ id }) => { creating = false; open('people-warrant', { id }) }} />{/if}

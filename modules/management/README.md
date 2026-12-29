@@ -2,28 +2,42 @@
 
 **Made with AI** for the Blue-Box MDT updates.
 
-Use Management to administer your department.
+Open **Menu → Department → Management** in Watch MDT. Select the department before editing. **Permissions** opens the same tab as **Menu → Department → Permissions**.
 
-- Edit departments and the qbx jobs that make people members.
-- Manage roles and their rank order, map roles to job grades, and give roles to single people.
-- Review access by role or by permission. Give a direct allowance, deny access or inherit the rule.
-- Set read-only sharing between departments for each record type.
-- Manage tags.
-- Read the audit log.
+## Management and Permissions
 
-The code is in `modules/management/` and `web/src/modules/management/`.
+1. For first setup, use the [server administrator ACE](../../docs/QUICKSTART.md#first-administrator) in FiveM. A super-admin can create a department from a [service template](../../docs/DEPARTMENTS.md#setting-up-another-department).
+2. Under **Department → Department jobs**, link an existing Qbox job, choose the minimum grade for membership and select **Save jobs**. Qbox controls hiring, employment rank and pay. A grade change can affect eligibility but never assigns a named role by grade.
+3. Under **Roles**, review the department base role, **Supervisor** and **Command**. In a fresh department, the automatic base uses the department’s short name, such as **LSPD**. Qualifying employees receive it. Assign the other roles individually. **Command** grants department administrator access by default.
+4. Select a role’s **Permissions**. Use **By role** to inspect one role or **By permission** to compare roles. Choose **Allow**, **Deny** or **Default**. Default clears the direct rule. **Everyone** and administrator access can still grant the action. Choose **Review changes**, check the effect on role holders, then **Save changes**.
+5. In **Roles → Individual assignments → Assign role**, find the employee by name or citizen ID, select a role and confirm. Choose **Remove** to review an assignment. If it covers multiple jobs, select one job or **All listed jobs**. Check which jobs will keep access before confirming.
 
-Management coordinates department, role, permission and sharing writes through the server policy lock.
+Use **Sharing** to review read access by record type, **Tags** to maintain tags and **Audit log** to inspect decisions. Cross-department sharing gives read access only.
+
+### Base role and individual assignments
+
+- Only a super-admin can switch **Automatic base role** on or off. A department can have one such role. It cannot be an administrator role. To move it, turn it off on the current role first. Review direct grants before enabling it for all qualifying employees.
+- New assignments require a qualifying department job. The server records the employee’s matching jobs at assignment time. The role applies only while the active job is listed and still qualifies. A later hire into another job does not extend the assignment.
+- **Advanced → Delegation priority** protects role administration. Managers can change and assign roles below their own priority. Increasing priority adds no permissions. Give specialist roles their own direct grants.
+
+### Upgrading existing departments
+
+Follow the [backup and validation steps](../../docs/QUICKSTART.md#upgrade-and-check-access) before first start. Core migration `003.sql` adds the access version, base flag and job scope. Each old department converts once in a transaction. Existing role IDs and record access lists stay in place. Current grade-based assignments become explicit assignments for their matching jobs. Previously inherited grants and denials become direct rules. **Everyone** remains separate.
+
+Converted departments receive no automatic base role. Existing individual assignments retain their previous scope. **Unrestricted until removed** identifies a grant that can apply across jobs. Check it before removal. Reassigning the role creates a new job-scoped grant.
+
+Use **PD Command → Personnel → Employment** for police promotions, departures and rehiring. With `qbx:setjob_replaces` enabled, Qbox can report a removal followed by a hire even when `/setjob` only changes a grade. A removal expires the matching job assignments. Review access after using an external job tool.
+
+Other services should remove individual grants before ending a job. For Qbox builds that omit offline events, the MDT also checks at startup and every five seconds. If an external tool removes and rehires the same offline employee between checks, or while the MDT is stopped, the employment change can be invisible. Check individual roles before the employee returns to duty.
 
 ## Rules the server enforces
 
-- **Deny wins.** A deny on a role beats every grant: grants on the same rank, grants on higher ranks, and the administrator default. Only super-admins bypass it.
-- **Inheritance runs by rank inside a department.** A role gets every effective grant and deny from the roles ranked below it. `model.lua` repeats the foundation's algorithm, so a change can be judged on a copy before it is written.
-- **Nobody sets what they don't hold.** A non-super-admin may set grant, deny or inherit only on a permission they currently hold in that department (`not_held`). Every change is also judged person by person: every registered permission, the administrator default included, is computed for each affected person before and after, across all their departments (a deny anywhere wins). A change that makes anything newly effective for someone, which the editor does not hold, is refused with `not_held`. This covers matrix cells, admin flags, grade remaps, job maps, individual grants and individual revocations: taking away a deny-bearing role counts as granting what it denied.
-- **Strict rank protection.** A non-super-admin creates, edits, deletes, remaps, gives and takes away only roles ranked strictly below their own highest role in that department. Equal rank is protected (`above_rank`). Nobody at or above the editor's rank may lose a power through the change. The one exception: a deny on a lower role that reaches the editor's own role may also reach equal-rank roles, because the editor takes the same loss.
-- **The last administrator can't be locked out.** An administrator is someone with an admin role who can still recover the department: `management.view` and `permissions.manage` are not denied to them anywhere, in any membership. The check runs on job rows from `player_groups` and on individual grants, before and after the change, for the target department and every other department a candidate administers. A change that takes any of them from one or more administrators to none is refused with `last_admin`.
-- **Super-admins** have the ACE or character ID specified in `config/server.lua`. The stock configuration uses `blue_mdt.admin` and ships with no named characters. Super-admins can read sealed records. They are still held to the last-administrator rule.
-  - Only super-admins create or delete departments, or change a department's type. Creating one can name a first administrator, who gets the Command role in the same transaction. Without one, the department stays super-admin-only until someone holds Command.
+- **Deny wins.** A denial on any applicable role overrides allowances from other roles, **Everyone** and department administrator access. Role priority never passes a grant or denial to another role.
+- **Delegation limits.** Managers may change only rights they hold in that department. The server checks each affected employee for each possible active job. Removing a denial may restore a permission, so the same check applies to revocations (`not_held`).
+- **Protected roles.** A manager cannot create, edit, delete, assign or revoke a role at or above their own delegation priority (`above_rank`).
+- **Recovery.** The server rejects changes that would remove the last administrator able to use both `management.view` and `permissions.manage` (`last_admin`). It checks the affected employees’ other departments as well.
+- **Super-admins** have the ACE or character ID specified in `config/server.lua`. The stock configuration uses `ace = 'blue_mdt.admin'` and lists no character IDs. Super-admins can read sealed records. They are still held to the last-administrator rule.
+  - Only super-admins create or delete departments, change department types or choose the automatic base role. After linking a job, explicitly assign **Command** to an eligible employee who should manage that department.
   - Only super-admins move a job that another department already maps.
   - Only super-admins create or edit tags that name no departments (tags for everyone).
 - **Department scope.** Every management permission is checked with `mdt.can` against the record type `management_scope`, whose envelope is `{ department = id }`. These checks are therefore local to one department, aware of denies, and audited.
@@ -38,16 +52,16 @@ Management coordinates department, role, permission and sharing writes through t
 
 ## Permissions
 
-All of these are in the category `Management` and have no defaults. Grant them in the matrix, or use a super-admin.
+These permissions have no initial direct grants. Department administrators receive them by default unless denied. Grant only the actions each named role needs.
 
 | Permission | Lets a role |
 | --- | --- |
 | `management.view` | Open the page for its departments (read-only on its own) |
 | `departments.manage` | Edit name, short code, colour, logo and the on-duty toggle |
-| `departments.jobs` | Map qbx jobs and minimum grades |
-| `roles.manage` | Create, edit and delete roles, and map grades |
-| `roles.assign` | Give roles to, or take them from, single citizenids |
-| `permissions.manage` | Edit the permission matrix. It is also what makes someone count as an administrator. |
+| `departments.jobs` | Link Qbox jobs and set minimum grades for department membership |
+| `roles.manage` | Create, edit and delete named roles within delegation limits |
+| `roles.assign` | Assign eligible employees or revoke individual assignments |
+| `permissions.manage` | Change direct permission rules for eligible roles |
 | `sharing.manage` | Set the sharing rules for records the department owns |
 | `tags.manage` | Create and edit tags that name the department |
 | `audit.view` | Read the department's audit log |
@@ -62,17 +76,17 @@ All of these are in the category `Management` and have no defaults. Grant them i
 
 | Callback | What it does |
 | --- | --- |
-| `management.overview` | Departments the viewer may view, each with `can` flags; the qbx job list; department types |
-| `management.department.save {id?, name, short, type, colour, logo, requireDuty, administrator?}` | Creating is for super-admins only. A new department gets the roles Member (rank 0) and Command (rank 10, admin), and its permission defaults are seeded. `administrator` is the citizenid that gets Command (`unknown_person` if it doesn't exist). |
+| `management.overview` | Visible departments, linked jobs, types, base roles and action flags |
+| `management.department.save {id?, name, short, type, colour, logo, requireDuty}` | Super-admins create departments. Fresh departments get a base role, Supervisor and Command. |
 | `management.department.delete {id}` | Super-admins only |
 | `management.department.jobs {id, jobs:[{job, minGrade}]}` | At most 16 jobs |
-| `management.role.save {id?, department, name, rank, colour, admin}` | Create or edit a role |
+| `management.role.save {id?, department, name, rank, colour, admin, defaultRole?}` | Create or edit a named role. `rank` stores delegation priority. Only a super-admin can change `defaultRole`. |
 | `management.role.delete {id}` | Delete a role |
-| `management.role.grades {id, grades:[{job, grade}]}` | At most 64 grades; the jobs must already be mapped to the department |
-| `management.members {department, page, perPage}` | Individual grants, server-paged |
-| `management.members.grant` / `management.members.revoke` `{role, citizenid}` | Give or take a role; the citizenid must exist in `players` |
-| `management.matrix {department}` | Permissions with label, description, category and module; roles with own, effective and editable values; what the viewer holds; the viewer's rank and the cell `limit` |
-| `management.matrix.save {department, perms:[name], changes:[[permIndex, role, code]], commit}` | Compact form: permission names once, then one triple per cell (code 0 inherit, 1 grant, 2 deny). At most 4,000 cells, 512 permissions and 112 KB, saved in one transaction with a few statements per role (`too_large` beyond that; the page disables Save first). |
+| `management.members {department, page, perPage}` | Page through individual assignments and their stored job scopes |
+| `management.members.grant` / `management.members.revoke` `{role, citizenid}` | Grant for current qualifying jobs or revoke the assignment. On revoke, `revokeJob` limits removal to one existing job. `expectedJobs` checks the stored list, or `false` for an unrestricted grant. |
+| `management.members.save {department, citizenid, changes}` | Save a roster’s individual role changes together after checking employment and permissions |
+| `management.matrix {department}` | Role rules, Everyone, categories, editing rights, current revision and change limit |
+| `management.matrix.save {department, perms:[name], changes:[[permIndex, role, code]], commit}` | One triple per cell. 0 clears the rule, 1 allows and 2 denies. Up to 4,000 cells, 512 permissions and 112 KB per transaction. |
 | `management.sharing {type}` | The owner × viewer matrix (`allowed`, `explicit`) for one record type, or `*` |
 | `management.sharing.set {type, owner, viewer, effect, mutual}` | `effect` is `allow`, `block` or `default`. A `mutual` rule also needs `sharing.manage` in the other department. |
 | `management.tags` | Tags the viewer may see and `editable`. Only server admins see usage totals, which include restricted records. |
@@ -80,7 +94,7 @@ All of these are in the category `Management` and have no defaults. Grant them i
 | `management.tags.delete {id}` | Delete a tag |
 | `management.audit {page, perPage, actor, action, recordType, recordId, from, to}` | Server-paginated, at most 50 per page. A trailing `.` on `action` matches it as a prefix. Results are scoped to the departments where the reader holds `audit.view`. Entries about records the reader can't view are left out entirely, before any filter, count or page applies, so a record id filter can't confirm a hidden record. The scan stops at 2,000 entries (`capped = true`). |
 
-Error codes the page explains: `above_rank`, `not_held`, `last_admin`, `name_taken`, `short_taken`, `job_taken`, `unknown_job`, `job_not_mapped`, `unknown_person`, `department_in_use`, `bad_name`, `bad_short`, `bad_colour`, `bad_url`, `transaction_failed`, `reload_failed`, `too_large`, `tags_unavailable`.
+For `not_employed`, check the employee’s Qbox job and minimum grade. For `default_exists`, check which role is already automatic. For `stale`, reload the current assignments and review the proposed change. Other errors include `above_rank`, `not_held`, `last_admin`, `name_taken`, `short_taken`, `job_taken`, `unknown_job`, `unknown_person`, `department_in_use`, `bad_name`, `bad_short`, `bad_colour`, `bad_url`, `transaction_failed`, `reload_failed`, `too_large` and `tags_unavailable`.
 
 ## Push events
 
@@ -95,22 +109,13 @@ Error codes the page explains: `above_rank`, `not_held`, `last_admin`, `name_tak
 
 - There are no exports.
 - The job list comes from `qbx_core:GetJobs()`, wrapped in `GetResourceState('qbx_core') == 'started'` and `pcall`. Without qbx_core, any job name passes validation.
-- Individual grants live in `blue_mdt_role_members`. The last-administrator check reads job grades from `player_groups`.
+- Individual grants live in `blue_mdt_role_members`. A non-null `job_scope` lists the matching Qbox job names. A null scope preserves an old unrestricted assignment. Employment checks read `player_groups`.
 
-## Management and Permissions
+## Permission changes
 
-Open **Department → Management** to edit department details, linked jobs, role order, grade assignments and individual grants. Super-admins can create or delete departments. The [service presets](../../docs/DEPARTMENTS.md) prefill basic details for a new department. Choose jobs and their minimum grades separately.
+**Review changes** lists direct edits. Use **Undo** to drop a proposed change. For a group edit, review the matches before adding them to the draft. Drafts are separate by department. If another manager changes a rule, review the conflict before saving.
 
-Use **Sharing** to review which departments can read each record type, **Tags** to maintain the tag list and **Audit log** to inspect individual decisions. Sharing leaves editing rights with the owner.
-
-**Department → Permissions** has a separate tab. The Permissions button in Management opens the same tab for the selected department.
-
-- **By role** answers which actions a particular rank can take. **By permission** compares roles for a single action. Search by name or filter by category. Inspect the effective result and the source of inherited access before editing.
-- Choose **Allow**, **Deny** or **Inherit**. Protected roles and permissions explain their restrictions. A category-wide change previews the affected rules before it enters the draft.
-- **Review changes** shows direct edits and changes to inherited access. Undo individual changes there. **Save changes** writes the current department's draft together. The server enforces the 4,000-cell limit.
-- Drafts stay separate by department. If another editor changes a rule, resolve the conflict before saving. Closing the tab with outstanding changes asks for confirmation.
-
-Reads retry once after a session change. Writes use the server's commitment message to recognise a completed save after a session refresh.
+Reads retry once after a session change. For writes, the server’s commitment message distinguishes a completed save from a stale session.
 
 ### Everyone and category access
 
@@ -120,12 +125,16 @@ Reads retry once after a session change. Writes use the server's commitment mess
 
 `management.matrix` returns the current revision, Everyone grants, category limits and editing authority. `management.rules.save` takes the department, revision, commit token and either the changed Everyone grants or one category with its role exceptions. It checks the caller again, audits the change and updates active sessions. Review any newer saved version before retrying a stale edit.
 
+## Policy changes and recovery
+
+Management uses the foundation’s restricted capability to refresh department, sharing and tag data. After a failed reload, the server keeps access closed to ordinary users until it can publish the current policy. Wait for recovery, refresh the page and check the saved state and audit log before retrying a change.
+
 ## Known limits
 
 - The audit filter matches an actor by exact citizenid. There is no name search.
 - The last-administrator check counts people whose job rows say they are members. It doesn't check whether they are on duty right now.
 - Sharing rules are one-way, per department pair and per record type. "Set both ways" writes two rules in one transaction.
-- Rank protection is per department, as decided. A deny on a role reaches its holders in every department (the foundation's deny-wins rule), so giving someone a deny-bearing role can restrict them elsewhere. It can never grant anything.
+- Delegation priority applies within the department. A denial on a held role can restrict the same permission in another membership.
 - Tag viewing ACLs set elsewhere are preserved, but the page doesn't edit them.
 
 Made with AI.

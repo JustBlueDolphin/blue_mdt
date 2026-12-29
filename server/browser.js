@@ -25,7 +25,7 @@
         ['/api/pair', 1024], ['/api/logout', 1024], ['/api/select', 1024],
         ['/api/call', 2 * MiB], ['/api/awareness', 10 * 1024], ['/api/image', 4 * MiB],
     ])
-    const imagePurposes = new Set(['officer.photo', 'person.mugshot', 'case.attachment', 'evidence.photo', 'court.attachment'])
+    const imagePurposes = new Set(['officer.photo', 'officer.managed', 'person.mugshot', 'case.attachment', 'evidence.photo', 'court.attachment'])
     const extensions = new Map([['image/jpeg', 'jpg'], ['image/png', 'png'], ['image/webp', 'webp']])
     const token = () => crypto.randomBytes(32).toString('base64url')
     const object = value => value !== null && typeof value === 'object' && !Array.isArray(value)

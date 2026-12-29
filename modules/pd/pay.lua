@@ -81,9 +81,9 @@ local function describe(a, dept, level, grade, previous)
     elseif level < dept.jobs[a.job] then lock = 'Outside this department'
     elseif row and row.department_id ~= dept.id then lock = 'Originally managed by another department'
     elseif not a.superadmin then
-        if level >= a.grade then lock = 'Your rank or higher'
+        if level >= a.grade then lock = 'Your job grade or higher'
         elseif grade.isboss or grade.bankAuth then lock = 'Boss or bank access'
-        else
+        elseif not dept.roleBased then
             for _, role in ipairs(dept.roles) do
                 if role.grades[a.job] and role.grades[a.job][level]
                     and (role.admin or role.rank >= a.memberships[dept.id].rank) then lock = 'Protected access role' end
@@ -178,14 +178,16 @@ local function change(a, data)
             -- If a server owner edited the grade outside the MDT, keep their current
             -- values and retire the conflicting override instead of overwriting them.
             after = info.conflict and before or info.original
-        else
-            if info.conflict then return nil, 'stale' end
+        elseif info.conflict then return nil, 'stale' end
+        -- A different grade may have claimed the original title since the override.
+        -- Retiring an external conflict does not write a title to Qbox.
+        if not info.conflict then
             for n, other in pairs(job.grades) do
-                if level ~= n and type(other.name) == 'string' and other.name:lower() == nextName:lower() then
+                if level ~= n and type(other.name) == 'string' and other.name:lower() == after.name:lower() then
                     return nil, 'name_taken'
                 end
             end
-            if same(grade, after) then return nil, 'unchanged' end
+            if not data.reset and same(grade, after) then return nil, 'unchanged' end
         end
         if not same(before, after) and not apply(a.job, level, grade, after) then
             revert(a.job, level, before, after)
@@ -245,7 +247,9 @@ end
 function pay.start()
     pay.restore()
     AddEventHandler('onServerResourceStart', function(name)
-        if name == 'qbx_core' or name == 'blue_business' then
+        -- Group management can reload its stored Qbox definitions at startup.
+        -- restoreOne still leaves any genuinely conflicting external edit alone.
+        if name == 'qbx_core' or name == 'blue_business' or name == 'qbx_management' then
             mdt.records.lock('management_scope', 'all', pay.restore)
         end
     end)

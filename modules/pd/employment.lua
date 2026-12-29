@@ -41,9 +41,13 @@ local function definition(a)
     if job and job.grades and job.grades[a.grade] then return job end
 end
 
-local function gradeAllowed(a, dept, level)
+local function gradeAllowed(a, dept, level, grade)
+    if level >= a.grade or level < dept.jobs[a.job] then return false end
+    -- A named role no longer identifies a protected Qbox grade. Check the
+    -- destination itself before offering it or committing a change.
+    if dept.roleBased then return not grade.isboss and not grade.bankAuth end
     local rank = a.memberships[dept.id].rank
-    if level >= a.grade or level < dept.jobs[a.job] or rank <= 0 then return false end
+    if rank <= 0 then return false end
     for _, role in ipairs(dept.roles) do
         if role.grades[a.job] and role.grades[a.job][level] and (role.rank >= rank or role.admin) then return false end
     end
@@ -52,7 +56,7 @@ end
 
 local function hiring(a, dept, job)
     return GetResourceState('qbx_management') == 'started' and job.grades[0] ~= nil
-        and not job.grades[0].isboss and gradeAllowed(a, dept, 0)
+        and not job.grades[0].isboss and gradeAllowed(a, dept, 0, job.grades[0])
 end
 
 local function integer(value, low, high)
@@ -79,11 +83,23 @@ local function gradesOf(job, ids)
     return out
 end
 
+-- A legacy unrestricted assignment applies to every job. Never ask a manager
+-- to revoke an assignment held solely for a different job in the department.
+local function assignedFor(role, job)
+    if not role.manual then return false end
+    if not role.jobs then return true end
+    for _, name in ipairs(role.jobs) do
+        if name == job then return true end
+    end
+    return false
+end
+
 local function senior(a, dept, member, roles, grade)
     local rank = a.memberships[dept.id].rank
-    if grade >= a.grade or member.memberships[1].rank >= rank then return true end
+    if grade >= a.grade or (not dept.roleBased and member.memberships[1].rank >= rank) then return true end
     for i, role in ipairs(roles) do
-        if (role.manual or role.grade) and (role.rank >= rank or dept.roles[i].admin) then return true end
+        if (role.grade or assignedFor(role, a.job))
+            and (dept.roles[i].admin or (not dept.roleBased and role.rank >= rank)) then return true end
     end
     return false
 end
@@ -109,7 +125,9 @@ local function employee(a, dept, cid, job)
     if senior(a, dept, member, roles, grade) then return nil, 'above_rank' end
     local manual = {}
     for _, role in ipairs(roles) do
-        if role.manual then manual[#manual + 1] = { id = role.id, name = role.name } end
+        if assignedFor(role, a.job) then
+            manual[#manual + 1] = { id = role.id, name = role.name, jobs = role.jobs }
+        end
     end
     local current = job.grades[grade]
     return { citizenid = cid, name = member.name, grade = grade,
@@ -129,12 +147,22 @@ local function nearby(a, source, cid)
     return data
 end
 
+-- A candidate without a department job may still hold an unrestricted role.
+-- Protect administrators without treating delegation priority as a job grade.
+local function protectedCandidate(a, dept, membership)
+    if not dept.roleBased then return membership.rank >= a.memberships[dept.id].rank end
+    for _, role in ipairs(dept.roles) do
+        if role.admin and membership.roles[role.id] then return true end
+    end
+    return false
+end
+
 -- Batch the screening query for everyone in range. A former officer's protected
 -- profile can still have an access entry after their last job was removed.
 local function eligible(a, dept, ids)
     local result = {}
     if #ids == 0 then return result end
-    local members, err = mdt.members.of({ dept.id }, ids)
+    local members, err = mdt.members.of({ dept.id }, ids, dept.roleBased)
     if err then return nil, err end
     local people, why = mdt.records.envelopes('person', ids)
     if why then return nil, why end
@@ -153,7 +181,15 @@ local function eligible(a, dept, ids)
         local membership = members[cid] and members[cid].memberships[1]
         if protected[cid] or not people[cid] or not mdt.can(a, 'people.view', people[cid], QUIET) then result[cid] = 'not_found'
         elseif employed[cid] or (membership and membership.job) then result[cid] = 'already_employed'
-        elseif membership and membership.rank >= a.memberships[dept.id].rank then result[cid] = 'above_rank' end
+        elseif membership and protectedCandidate(a, dept, membership) then result[cid] = 'above_rank'
+        elseif dept.roleBased then
+            -- Stock Qbox may still be waiting for the offline departure sweep.
+            -- Do not let a fresh hire re-activate a former job's scoped roles.
+            for _, role in ipairs(dept.roles) do
+                local jobs = role.jobMembers and role.jobMembers[cid]
+                if jobs and jobs[a.job] then result[cid] = 'stale'; break end
+            end
+        end
     end
     return result
 end
@@ -197,9 +233,10 @@ local function read(a, data)
         or (cid and not can.grade and not can.fire) then return nil, 'no_permission' end
     local job = definition(a)
     if not job then return nil, 'employment_failed' end
-    local result = { job = { name = a.job, label = job.label }, can = can, grades = {}, hireRange = RANGE }
+    local result = { job = { name = a.job, label = job.label }, can = can, grades = {}, hireRange = RANGE,
+        roleBased = dept.roleBased == true }
     for level, grade in pairs(job.grades) do
-        if gradeAllowed(a, dept, level) then
+        if gradeAllowed(a, dept, level, grade) then
             local target = { level = level, name = grade.name }
             result.grades[#result.grades + 1] = target
             if level == 0 then result.hireGrade = target end
@@ -208,11 +245,23 @@ local function read(a, data)
     table.sort(result.grades, function(x, y) return x.level < y.level end)
     if can.hire and not hiring(a, dept, job) then
         can.hire, result.hireUnavailable = false, 'hire_unavailable'
+    elseif can.hire and dept.roleBased and data.candidates then
+        -- Converted departments need not have an automatic role. An entry
+        -- grade alone never tells the hiring manager what access it grants.
+        result.defaultRole = false
+        for _, role in ipairs(dept.roles) do
+            if role.defaultRole then result.defaultRole = role.name; break end
+        end
     end
     if cid then
         result.member, err = employee(a, dept, cid, job)
         if not result.member then return nil, err end
-        if #result.member.manualRoles > 0 then can.fire = false end
+        if not can.fire then
+            -- A grade-only manager cannot unlock dismissal by removing roles.
+            result.member.manualRoles = nil
+        elseif #result.member.manualRoles > 0 then
+            can.fire = false
+        end
     elseif data.candidates then
         result.candidates = {}
         if can.hire then
@@ -240,7 +289,9 @@ local function consent(a, dept, source, cid, label)
         if target.job.name == a.job or target.jobs[a.job] ~= nil then return finish('already_employed') end
         if not employment.allowed(a, dept, 'hire') then return finish('no_permission') end
         local ok, answer = pcall(lib.callback.await, 'qbx_management:client:confirmHire', source, a.name, label)
-        finish(ok and (answer == 'confirm' and true or 'hire_declined') or 'hire_unavailable')
+        -- A closed or unavailable alert may return nil. Only an explicit cancel is a refusal.
+        if not ok or (answer ~= 'confirm' and answer ~= 'cancel') then return finish('hire_unavailable') end
+        finish(answer == 'confirm' and true or 'hire_declined')
     end)
     SetTimeout(45000, function() finish('hire_unavailable') end)
     local answer = Citizen.Await(result)
@@ -367,7 +418,7 @@ local function change(a, data, action)
         end
     end
 
-    -- The Management lock protects individual grants and rank mappings. Recheck
+    -- The Management lock protects individual grants and role settings. Recheck
     -- authority and the employment snapshot after waiting for these locks.
     local locks = { { 'management_scope', 'all' }, { 'pd_job', a.job }, { 'pd', dept.id }, { 'officer', cid }, { 'person', cid } }
     local saved, why = mdt.records.lockMany(locks, function()
@@ -398,7 +449,7 @@ local function change(a, data, action)
             if live and (not live.PlayerData.jobs or live.PlayerData.jobs[a.job] ~= before) then return nil, 'stale' end
             if action == 'grade' then
                 if not job.grades[after] then return nil, 'bad_request' end
-                if not gradeAllowed(a, dept, after) then return nil, 'above_rank' end
+                if not gradeAllowed(a, dept, after, job.grades[after]) then return nil, 'above_rank' end
             end
         end
         return committed(a, dept, job, action, cid, before, after, note, previousJob)
@@ -412,9 +463,9 @@ end
 
 function employment.register()
     local category = { category = 'PD Management' }
-    mdt.permission('pd.hire', 'Hire officers', 'Invite a nearby recruit to join your police job with their consent.', category)
-    mdt.permission('pd.grade', 'Change police ranks', 'Promote or demote officers below your job grade and department rank.', category)
-    mdt.permission('pd.fire', 'Dismiss officers', 'Remove a lower-ranked officer from your current police job.', category)
+    mdt.permission('pd.hire', 'Hire officers', 'Invite a nearby recruit to join your police job at grade 0. Requires hiring authority and their consent.', category)
+    mdt.permission('pd.grade', 'Change police ranks', 'Promote or demote officers below your Qbox job grade. Requires employer authority.', category)
+    mdt.permission('pd.fire', 'Dismiss officers', 'Remove a lower-grade officer from your current police job after clearing individual MDT roles that apply to it.', category)
     mdt.callback('pd.employment', { read = true, perm = 'pd.view' }, read)
     for _, action in ipairs({ 'hire', 'grade', 'fire' }) do
         mdt.callback('pd.' .. action, { perm = 'pd.' .. action }, function(a, data) return change(a, data, action) end)

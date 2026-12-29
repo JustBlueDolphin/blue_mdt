@@ -1,7 +1,8 @@
 <script>
     // One SOP. Readers see the released version and acknowledge it. Editors also work on the draft in the
     // shared editor and release it as the next version; supervisors see who has and has not acknowledged.
-    import { Button, Toggle } from '$kit'
+    import { Button } from '$kit'
+    import Toggle from '$lib/components/Toggle.svelte'
     import { call, onPush } from '$lib/api.js'
     import { ago, dateTime } from '$lib/format.js'
     import { readingReceipt } from './seen.js'

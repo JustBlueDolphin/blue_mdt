@@ -39,7 +39,7 @@ where another file can `require` it (that is why a part returns a function, not 
 
 `server/init.lua` at resource start:
 
-1. Runs the core migrations (`sql/*.sql`), seeds departments from qbx jobs on first start, loads them.
+1. Runs core migrations (`sql/*.sql`), seeds missing departments for configured Qbox jobs, converts legacy departments once and loads the directory. A core startup error leaves access closed.
 2. For each name in `config/modules.lua`, in order: runs `modules/<name>/sql/NNN.sql` that have not run yet,
    then `require 'modules.<name>.server'`. While your file loads, everything you register is tagged with your
    module. If your migration or your file errors, your module is skipped and the rest still load.
@@ -71,7 +71,7 @@ whole module off; its tables stay.
   and `DATETIME ... DEFAULT CURRENT_TIMESTAMP`. Statements are split on `;` outside quotes; `--` comments work.
 - You do not need columns for department, author, visibility, ACL or tags: the foundation keeps those for
   every record (section 6).
-- The supported deployment is a fresh install of this schema; repair of seeds from before `001.sql` was final is not run.
+- Existing installations use the [one-time role conversion](../modules/management/README.md#upgrading-existing-departments). Keep released migrations intact.
 
 ## 4. Server: the `mdt` facade
 
@@ -118,8 +118,8 @@ That one table is the whole server API. The pieces you will use:
 
 Raw `api`, `departments`, `permissions` and sharing writes are absent from the normal facade.
 While `modules/management/server.lua` loads, it explicitly acquires `local admin = mdt.management()`.
-Only that loader name can acquire the capability. It contains `departments`, `permissions`, `sharing`
-and `api`; keep it private. This is a trusted-code capability, not a sandbox for hostile Lua.
+Only that loader can acquire the capability. It includes department, permission, sharing, category,
+tag and API services. Keep it private to the trusted loader.
 Management callbacks must still check registered management permissions and local ownership with
 `mdt.can`; possessing the capability does not authorise the caller. Never expose raw primitives to NUI.
 Do not require `server.core.*` from modules: core code uses those private files, modules use only the facade.
@@ -134,21 +134,24 @@ removed entirely. Use checked mutations for domain records and checked access/ta
 ```lua
 {
     source, citizenid, name, job, grade, gradeLabel, onduty,
-    superadmin = bool,              -- ACE 'command' or config/server.lua superAdmin.citizenids
-    memberships = { [deptId] = { active, rank, roles = { [roleId] = true }, admin } },
+    superadmin = bool,              -- in game only, configured ACE ('blue_mdt.admin') or configured character ID
+    memberships = { [deptId] = { active, rank, roles = { [roleId] = true }, admin, viaJob } },
     departments = { deptId, ... },  -- ACTIVE memberships only, primary first
     primary = deptId?,              -- the job's department, else the first active one
     member = bool,                  -- has any membership, active or not
 }
 ```
 
-A membership is active when the player is on duty or the department doesn't require duty. Only active
-departments grant permissions; an explicit deny counts in inactive (off-duty) memberships too.
+The active Qbox job must meet the department’s minimum grade to activate job-scoped assignments and
+any automatic base role. Previously unrestricted assignments retain their own scope. Duty rules apply,
+including the [configured browser exception](BROWSER.md#decide-who-can-keep-working-after-disconnecting).
+Only active departments can grant permissions. A denial on a held role still counts while off duty.
+Use `mdt.can` for authorisation. Neither the Qbox grade nor a role’s delegation priority implies a grant.
 
 ### Officers and units
 
-- An officer record belongs to the department of the highest-ranking job membership, the lowest department ID on ties;
-  somebody with only individual roles belongs to the lowest ID. The roster's SQL follows the same rule.
+- Use `mdt.members` and the officer envelope to resolve ownership for multi-job staff. The roster’s SQL
+  projection must match the server lookup, including individual assignments and job scope.
 - Profile writes are checked on the officer record: `officers.manage` for others, `officers.callsign` /
   `officers.photo` for oneself. Both reach only the owning department, need `.seal` on sealed officers, obey denies, and are
   rechecked after the callsign query. `profile.can` uses the same checks.
@@ -162,22 +165,23 @@ departments grant permissions; an explicit deny counts in inactive (off-duty) me
 ```lua
 mdt.permission('reports.edit', 'Edit reports', 'Change reports written by their department.', {
     category = 'Records',                       -- group on the Management page (default: module name)
-    default = { police = 1, doj = false },      -- first start: department type -> lowest rank granted
+    default = { police = 0, doj = false },      -- seed the police base role once
 })
 ```
 
 - Name them `resource.action`. Use these actions where they fit, because the access rules know them:
   `view`, `list`, `search`, `read` (reads: not audited unless the record is guarded), `create`, `edit`,
   `delete`, `access` (change ACL and tags), `approve`, `seal` (see and seal sealed records of that resource), `publish` (make public).
-- `default` is applied once per permission and department: the lowest role of that
-  department type at or above the rank gets a grant, and higher ranks inherit it. After that, grants are
-  data edited on the Management page; changing `default` later does nothing. Leave `default` out for
-  "nobody until someone grants it". Department types: `police`, `doj`, `ems`, `civil`, `lawyer` (Defense, distinct from DOJ).
-- Effective permissions per role: own grant/deny rows, plus everything inherited from the rank below. Deny
-  wins across all lower ranks and held roles, in any membership, and over named and author reads too. A higher
-  grant never overrides an inherited deny. Department
-  admin roles grant registered permissions subject to those denies, and authority over owned records only.
-  Only ACE/config super-admins bypass everything.
+- `default` maps a department type (`police`, `doj`, `ems`, `civil` or `lawyer`) to an initial role.
+  For fresh departments, `0` selects the department base, `1` or `2` selects Supervisor, and `3` or higher
+  selects Command. These numbers select seed roles only. They never test a player’s grade or role priority.
+- Omit a default or use `false` for no direct grant. The server records each permission seed once per
+  department. It leaves existing rules alone and skips a missing seed role. Check converted and custom
+  departments in **Permissions** when adding a module.
+- A named role’s direct grants and denials combine with **Everyone**. No role inherits another role’s rules.
+  An explicit denial on any applicable role overrides grants, department administrator defaults and named
+  or author reads. Department administrator access is local. A server super-admin can bypass the access
+  policy in game. Module-specific workflow checks still apply.
 - Rights of a module that is switched off stay in the database, unused, until it is switched on again. They do not
   count anywhere: the Management page and its rule "you can only give what you hold yourself" look at registered
   permissions only.
@@ -251,8 +255,8 @@ local ok, err = mdt.records.update(a, 'report', id, {
 ```
 
 - Visibility: `public` (anyone, civilian portal included), `internal` (departments the sharing rules allow
-  to see this type), `restricted` (only the ACL: departments at a minimum rank, roles, named people, plus the
-  author and `.seal` holders), `sealed` (only named people and `.seal` holders).
+  to see this type), `restricted` (record access list, author and `.seal` holders), or `sealed` (only
+  named people and `.seal` holders). Record and category restrictions remain in force at each report stage.
 - Department sharing (Management page, defaults in `config/server.lua` `defaultSharing`) decides which
   departments may READ another department's records. Edit/delete/seal/access need the owning department
   or explicit per-record people/role/department grants, plus the action permission. A named reader gets
@@ -262,8 +266,8 @@ local ok, err = mdt.records.update(a, 'report', id, {
   `.seal`, and creating a record with an explicit ACL needs `.access`. `mdt.tags.set` rechecks the live actor, `.access` and
   `.seal` after reading the current tags, right before the transaction.
 - Lists: page in SQL with `mdt.sqlFilter` joined on `blue_mdt_records`, then run `mdt.filter` on the page
-  to audit protected rows actually returned. The SQL predicate includes rank and tag ACLs; reuse it for
-  counts, not an unfiltered COUNT. Small lists can use `mdt.filter` alone.
+  to audit protected rows actually returned. Reuse the complete predicate, including record and tag ACLs,
+  for counts and pagination.
 
 ```lua
 local where, params = mdt.sqlFilter(a, 'reports.view', 'report', 'r')
@@ -313,15 +317,19 @@ declaration cannot change afterwards. Super-admins bypass policy.
 ### Workflow actions, the record lock and system writes
 
 ```lua
--- Approve with reports.approve, without holding reports.edit:
-local ok, err = mdt.records.update(a, 'report', id, statements, {
-    action = 'approve',                      -- checks 'reports.approve' instead of 'reports.edit'
-    check = function(a, env)                 -- optional: your own conditions, under the record lock
-        local status = MySQL.scalar.await('SELECT status FROM blue_mdt_reports WHERE id = ?', { id })
-        if status ~= 'submitted' then return false, 'not_submitted' end
-        return true
-    end,
-})
+-- Inside modules/records, only non-police submissions enter review.
+local common = require 'modules.records.common'
+local ok, err = mdt.docs.lock('report', id, function()
+    return mdt.records.update(a, 'report', id, statements, {
+        action = 'approve',                    -- checks reports.approve
+        check = function(live, env)
+            local status, direct = common.liveReport(id, env)
+            if direct or status ~= 'submitted' then return false, 'bad_status' end
+            if env.author == live.citizenid then return false, 'own_report' end
+            return true
+        end,
+    })
+end)
 ```
 
 - `action` is any registered action of the type's permission resource except `view`, `list`, `search`,
@@ -344,7 +352,7 @@ local ok, err = mdt.records.update(a, 'report', id, statements, {
   the record lock. Use it to keep module bookkeeping that is derived from the ACL in step.
 - `mdt.records.lockMany({ { type, id }, ... }, fn, ...)` holds several records' locks, taken in sorted
   order, so it never deadlocks against another `lockMany`. Use it when an invariant spans records, such as
-  a link that must not land on a submitted report: lock both sides, recheck both, then write. Call it
+  an evidence link to a non-police report locked for review. Lock both sides, recheck both, then write. Call it
   holding no record lock. Inside it, updates on any listed record are reentrant.
 - `local system = mdt.system()` (only while your server.lua loads; keep it local) returns
   `system.update(type, id, statements, { reason, check? })` for writes that no player authorises, such as a
@@ -459,19 +467,18 @@ mdt.doc('report.body', { label = 'Report', record = 'report', view = 'reports.vi
 - The server checks `view` on join and `edit` on join and every update, re-checks open rooms when roles,
   duty or the record's access change, rate-limits and size-caps updates, and stamps each editor's real name
   and colour on their caret.
-- Workflow state is an optional predicate. An approved report, for example, is read only for everyone,
-  super-admins too:
+- The optional `canEdit` predicate checks workflow state after the normal edit permission. In the Records
+  module, `common.reportContent` allows police reports in **Draft** or **Published** and non-police
+  reports in **Draft** or **Returned**. See [report workflow](../modules/records/README.md#report-workflow).
 
   ```lua
+  local common = require 'modules.records.common'
   mdt.doc('report.body', { record = 'report', view = 'reports.view', edit = 'reports.edit',
-      canEdit = function(a, id)   -- runs after `edit` passed; may await; returns true, or false and a reason
-          local status = MySQL.scalar.await('SELECT status FROM blue_mdt_reports WHERE id = ?', { id })
-          return status == 'draft' or status == 'returned', 'approved'
-      end })
+      canEdit = function(_, id) return common.reportContent(id) end })
 
-  -- Approving: the status change and the record's documents change in one step.
+  -- A non-police submission freezes editing. Recheck the owner and stage inside the record lock.
   local ok, err = mdt.docs.lock('report', id, function()
-      return mdt.records.update(a, 'report', id, statements, { action = 'approve', check = isSubmitted })
+      return mdt.records.update(a, 'report', id, statements, { check = canSubmit })
   end)
   ```
 
@@ -647,8 +654,9 @@ Shared pieces (import from `$lib/...`):
 | `$kit` | `Button` (`filled`, `accent`, `subtle`, `danger`; avoid `outline`, it collides with Tailwind), `Toggle`, `Segmented`, `HintBar`, `Key` |
 
 Use the MDT's existing `page`, `card`, `head`, `facts`, `row` and `sub` styles. Keep headings in sentence case.
-Use the shared navy surfaces, border radius and text colours. Pair each status colour with a label. Make
-sure controls wrap at narrow widths and check the page at both text sizes on either side of Normal.
+Use Watch MDT’s shared charcoal surfaces, amber accents, border radius and text colours. The top
+hamburger menu uses `nav` entries. Global search opens a dropdown by the tabs. Link callsign edits to
+**My profile**. Pair status colours with labels. Check wrapping at narrow widths and both text sizes around Normal.
 See [PD Command](../modules/pd/README.md) for an example of a directory and a detail panel that work together when docked.
 
 ## 14. Other resources
@@ -672,7 +680,7 @@ See [PD Command](../modules/pd/README.md) for an example of a directory and a de
   reauthorise at delivery/read time. Do not cache restricted titles across session/policy generations.
 - Lazy-import pages and the editor (`LazyPage` + `load: () => import(...)`), pass `owner={tab.key}` to the
   editor, page/filter/count lists in SQL, virtualise long lists and use no backdrop blur.
-- Keep SQL migrations inside the allowlist. Test failure/retry paths, multiple departments, inherited
-  denies, named grants, sealed records and missing/deleted ids.
+- Keep SQL migrations inside the allowlist. Test failure and retry, multiple departments, job switches,
+  direct denials, Everyone grants, sealed records and missing or deleted IDs.
 
 Made with AI.

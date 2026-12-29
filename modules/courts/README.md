@@ -54,25 +54,24 @@ Court documents, the court calendar and the public docket for blue_mdt. Module f
 
 ## Permissions
 
-Category **Courts**. Defaults are `{ department type = minimum rank }`. Department admin roles hold all of them in
-their own department. Defense (type `lawyer`) roles are never admin.
+These are the initial direct grants in fresh departments. Check the saved rules, **Everyone** and any explicit denials under **Department → Permissions → Courts**. A court document’s public release is separate from the status of any [linked report](../records/README.md#report-workflow).
 
-| Permission | Default | What it allows |
+| Permission | Initial role | What it allows |
 | --- | --- | --- |
-| `court.view` | police 0, doj 0, lawyer 0 | Read court documents your department may see, and those naming you |
-| `court.create` | police 1, doj 0, lawyer 0 | File documents (not judicial ones) |
-| `court.edit` | police 1, doj 0, lawyer 0 | Edit your department's documents |
-| `court.rule` | doj 1 | File judicial documents, grant or deny eligible filings, issue orders |
-| `court.delete` | doj 2 | Delete your department's documents |
-| `court.access` | police 2, doj 0, lawyer 0 | Change who can see a document. Needed for named readers when filing |
-| `court.seal` | doj 2 | File, read and seal sealed documents |
-| `court.publish` | doj 1 | Make a document public on the portal |
-| `court.request` | doj 0, lawyer 0 | Request discovery |
-| `court.discovery` | police 2, doj 1 | Decide discovery requests |
-| `hearings.view` | police 0, doj 0, lawyer 0 | Read the calendar |
-| `hearings.create` / `hearings.edit` | doj 0 | Schedule, move, cancel hearings, record attendance |
-| `hearings.delete` | doj 2 | Delete hearings |
-| `hearings.access` / `hearings.seal` / `hearings.publish` | doj 0 / doj 2 / doj 0 | As for documents. Publish = on the public docket |
+| `court.view` | Police, DOJ and legal defence base roles | Read accessible court documents, including those naming you |
+| `court.create` | Police Supervisor, DOJ and legal defence base roles | File non-judicial documents |
+| `court.edit` | Police Supervisor, DOJ and legal defence base roles | Edit your department’s documents |
+| `court.rule` | DOJ Supervisor | File judicial documents, decide eligible filings and issue orders |
+| `court.delete` | DOJ Supervisor | Delete your department’s documents |
+| `court.access` | Police Supervisor, DOJ and legal defence base roles | Manage access and name readers when filing |
+| `court.seal` | DOJ Supervisor | File, read and seal protected documents |
+| `court.publish` | DOJ Supervisor | Make a document public on the portal |
+| `court.request` | DOJ and legal defence base roles | Request discovery |
+| `court.discovery` | Police and DOJ Supervisor | Decide discovery requests |
+| `hearings.view` | Police, DOJ and legal defence base roles | Read the calendar |
+| `hearings.create` / `hearings.edit` | DOJ base | Schedule, move or cancel hearings and record attendance |
+| `hearings.delete` / `hearings.seal` | DOJ Supervisor | Delete or seal hearings |
+| `hearings.access` / `hearings.publish` | DOJ base | Manage hearing access or publish to the public docket |
 
 Upload purpose `court.attachment` (needs `court.create`).
 

@@ -10,6 +10,7 @@ const options = (map) => Object.entries(map).map(([value, label]) => ({ value, l
 export const REPORT_KINDS = { incident: 'Incident', arrest: 'Arrest', traffic: 'Traffic', use_of_force: 'Use of force', investigation: 'Investigation', other: 'Other' }
 export const REPORT_STATUS = {
     draft: { label: 'Draft', tone: 'grey' },
+    published: { label: 'Published', tone: 'green' },
     submitted: { label: 'Awaiting approval', tone: 'amber' },
     approved: { label: 'Approved', tone: 'green' },
     returned: { label: 'Returned', tone: 'red' },
@@ -45,6 +46,16 @@ export const CHARGE_CLASS = { felony: { label: 'Felony', tone: 'red' }, misdemea
 export const kindOptions = options(REPORT_KINDS)
 export const evidenceKindOptions = options(EVIDENCE_KINDS)
 export const statusOptions = (map) => Object.entries(map).map(([value, s]) => ({ value, label: s.label }))
+
+// Membership shapes the list shortcuts only. Each report's owner determines its workflow.
+export function reportStatusOptions() {
+    const scope = session.me?.superadmin ? session.departments : session.me?.departments?.filter(d => d.active)
+    const all = statusOptions(REPORT_STATUS)
+    if (!scope?.length) return all
+    const police = scope.some(d => d.type === 'police')
+    const other = scope.some(d => d.type !== 'police')
+    return all.filter(({ value }) => value === 'draft' || (value === 'published' ? police : other))
+}
 
 // Error codes this module adds; everything else falls back to errorText().
 const ERRORS = {

@@ -17,9 +17,9 @@ Editing an open form applies immediately. Applicants who already submitted keep 
 
 | Setting | How it works |
 | --- | --- |
-| Everyone | Any signed-in character can use the civilian portal. |
+| Everyone | Any signed-in character can apply. This audience is separate from the **Everyone** permission baseline for staff. |
 | Specific jobs | Any selected primary Qbox job qualifies, including off duty. |
-| Specific roles | At least one selected MDT role must belong to an active membership. Department duty rules apply. |
+| Specific roles | The applicant must hold a selected role in an active membership. A job-scoped assignment needs a matching active job. Higher priority alone never qualifies. |
 | Editors | The owner and department admins retain control with the Edit forms permission. They can extend editing to all department editors or selected roles in their department. |
 | Viewers | Choose reviewers only, all authorised readers in the department, or specific department roles. Department admins retain access with View responses. |
 
@@ -33,7 +33,7 @@ Staff management requires the owning department’s active, on-duty primary job.
 | `applications.responses` | Read permitted responses. An editor without this right sees no applicant names, answers or counts. |
 | `applications.review` | With View responses, update status, send applicant feedback and read or edit private review notes. |
 
-Use the role permissions page to adjust these defaults. An applicant can read their own receipt even after the form closes or their job changes. A staff member cannot review their own application or read its private notes.
+Review direct grants under **Department → Permissions → Applications**. An applicant can read their own receipt even after the form closes or their job changes. A staff member cannot review their own application or read its private notes.
 
 ## Apply and review
 

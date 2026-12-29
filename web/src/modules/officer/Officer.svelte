@@ -16,7 +16,6 @@
     import Dept from '$lib/components/Dept.svelte'
     import ImageField from '$lib/components/ImageField.svelte'
     import Revisions from '$lib/components/Revisions.svelte'
-    import StatusPicker from '$lib/components/StatusPicker.svelte'
     import StatusPill from '$lib/components/StatusPill.svelte'
     import TextField from '$lib/components/TextField.svelte'
 
@@ -70,13 +69,13 @@
     })
 
     async function update(fields) {
-        if (saving || !profile || profile.identityOnly) return
+        if (saving || !profile || profile.identityOnly) return false
         const generation = session.generation
         const who = profile.citizenid
         saving = true
         try {
             const saved = await call('officer.update', { ...(profile.self ? {} : { citizenid: profile.citizenid }), ...fields })
-            if (generation !== session.generation || profile?.citizenid !== who || profile.identityOnly) return
+            if (!saved || generation !== session.generation || profile?.citizenid !== who || profile.identityOnly) return false
             profile.callsign = saved.callsign
             profile.photo = saved.photo
             if (fields.callsign === callsign) callsign = saved.callsign ?? ''
@@ -85,8 +84,10 @@
                 session.me.photo = saved.photo
             }
             toast('Saved', 'success')
+            return true
         } catch (err) {
             toast(errorText(err), 'error')
+            return false
         } finally {
             saving = false
         }
@@ -116,21 +117,16 @@
             {:else if profile.can.training && getPage('staff')}
                 <Button variant="subtle" onclick={() => open('staff', { citizenid: profile.citizenid })}>Training file</Button>
             {/if}
-            {#if !website && profile.can.status && session.me?.onduty}
-                <div class="flex max-w-full flex-wrap items-center gap-3">
-                    <span class="label">My status</span>
-                    <div class="w-[600px] max-w-full"><StatusPicker /></div>
-                </div>
-            {/if}
         </header>
 
         {#if profile.identityOnly}
-            <p class="text-sm text-muted">{website ? 'Go on duty in game to see your full profile.' : 'Go on duty to see your full profile or change your status.'}</p>
+            <p class="text-sm text-muted">{website ? 'Go on duty in game to see your full profile.' : 'Go on duty to see your full profile.'}</p>
         {:else}
         <div class="cols">
             <div>
                 <Card title="Identity">
-                    <ImageField label="Photo" size={104} purpose="officer.photo" value={profile.photo} disabled={!profile.can.photo || saving}
+                    <ImageField label="Photo" size={104} purpose={profile.citizenid === session.me?.citizenid ? 'officer.photo' : 'officer.managed'}
+                        value={profile.photo} disabled={!profile.can.photo || saving}
                         onchange={(url) => update({ photo: url ?? '' })} />
                     {#if profile.can.callsign}
                         <div class="flex items-end gap-2">

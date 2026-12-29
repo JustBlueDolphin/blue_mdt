@@ -3,10 +3,24 @@
 export const chargeClasses = { felony: 'Felony', misdemeanor: 'Misdemeanor', infraction: 'Infraction' }
 export const roles = { principal: 'Principal', accomplice: 'Accomplice', accessory: 'Accessory' }
 export const fields = ['jail', 'fine', 'parole', 'points', 'licencePoints']
-// Department admins receive broad action grants. Match the extra primary
-// department check in People instead of assuming any admin can sentence.
-export const canProcess = me => !!(me?.superadmin || me?.departments?.some(d =>
-    d.primary && d.active && (d.type === 'police' || d.type === 'doj')))
+// A grant in another department cannot authorize a new warrant or sentence.
+// Older sessions and the offline preview only provide department types.
+export function canProcess(me, permission) {
+    if (me?.superadmin) return true
+    if (me?.personActions !== undefined) {
+        if (permission) return me.personActions?.[permission] === true
+        if (Object.values(me.personActions ?? {}).includes(true)) return true
+    }
+    return !!me?.departments?.some(d => d.primary && d.active && (d.type === 'police' || d.type === 'doj'))
+}
+
+export function warrantRights(me, can) {
+    return {
+        warrant: can('warrants.create') && canProcess(me, 'warrants.create'),
+        askWarrant: can('warrants.request') && canProcess(me, 'warrants.request'),
+    }
+}
+
 export const messages = {
     terms_changed: 'The terms changed. Reopen the form to review the new totals.',
     terms_unavailable: 'Plea settings could not be read. Ask a supervisor to check them.',

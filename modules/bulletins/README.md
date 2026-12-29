@@ -19,24 +19,23 @@ The tracker compares receipts with the current eligible roster, including offlin
 
 ## Permissions
 
-All are in the category `Bulletins and SOPs`. The defaults are minimum ranks for each department type.
+These are initial direct grants in fresh departments. The base role uses the department’s short name. Review saved rules under **Permissions → Bulletins and SOPs**. The global **Everyone** baseline is separate.
 
-| Permission | Default | Lets a role |
+| Permission | Initial role | What it allows |
 | --- | --- | --- |
-| `bulletins.view` | everyone | Read the department board, shared bulletins and personally addressed notices |
-| `bulletins.notices` | police 3, doj 2, ems 3 | With view, manage and track notices in the owning department |
-| `bulletins.block` | police 4, doj 3, ems 4 | With both permissions above, publish, revise or withdraw a blocking notice |
-| `bulletins.create` | police 2, doj 1, ems 2 | Post |
-| `bulletins.edit` | police 2, doj 1, ems 2 | Change title, category, expiry and text |
-| `bulletins.pin` | police 3, doj 2, ems 3 | Pin and unpin; also needs `bulletins.edit` on the bulletin |
-| `bulletins.delete` | police 3, doj 2, ems 3 | Delete |
-| `bulletins.access` / `.seal` / `.publish` | none | Visibility and tags, sealed bulletins, public |
-| `sops.view` | everyone | Read released versions and acknowledge them |
-| `sops.create` / `sops.edit` | police 3, doj 2, ems 3 | Start SOPs; edit details and the draft |
-| `sops.release` | police 4, doj 3, ems 4 | Release the draft as the next version; also needs `sops.edit` |
-| `sops.acks` | police 2, doj 1, ems 2 | See who has and hasn't acknowledged |
-| `sops.delete` | police 4, doj 3, ems 4 | Delete an SOP with every version and acknowledgement |
-| `sops.access` / `.seal` / `.publish` | none | Visibility and tags, sealed SOPs, public |
+| `bulletins.view` | Every department’s base | Read the department board, shared bulletins and notices addressed to you |
+| `bulletins.notices` | Police and EMS Command, DOJ Supervisor | With view, manage and track department notices |
+| `bulletins.block` | Police, DOJ and EMS Command | With both permissions above, publish, revise or withdraw a blocking notice |
+| `bulletins.create` / `bulletins.edit` | Police, DOJ and EMS Supervisor | Post or change bulletins |
+| `bulletins.pin` | Police and EMS Command, DOJ Supervisor | Pin or unpin with `bulletins.edit` |
+| `bulletins.delete` | Police and EMS Command, DOJ Supervisor | Delete a bulletin |
+| `bulletins.access` / `.seal` / `.publish` | None | Manage visibility and tags, sealing or public release |
+| `sops.view` | Every department’s base | Read released versions and acknowledge them |
+| `sops.create` / `sops.edit` | Police and EMS Command, DOJ Supervisor | Start SOPs or edit details and drafts |
+| `sops.release` | Police, DOJ and EMS Command | Release a new version with `sops.edit` |
+| `sops.acks` | Police, DOJ and EMS Supervisor | Check who has acknowledged the current version |
+| `sops.delete` | Police, DOJ and EMS Command | Delete an SOP with every version and acknowledgement |
+| `sops.access` / `.seal` / `.publish` | None | Manage visibility and tags, sealing or public release |
 
 ### Board and SOP access
 
@@ -47,7 +46,7 @@ All are in the category `Bulletins and SOPs`. The defaults are minimum ranks for
 
 ### Notice access and recovery
 
-Notices require an open staff MDT and a live on-duty Qbox job. The server checks the current character, job, grade, duty, department membership and permissions. Role targeting matches a grade mapping or individual role grant. Inheriting permission from a lower rank does not put a higher rank in that role's audience. Sharing rules, document links and public visibility never expand the audience. A manager outside the audience can review a notice without adding a personal receipt.
+Notices require an open staff MDT and a live on-duty Qbox job. The server checks the character, active job, minimum grade for membership, duty and permissions. A role-specific notice reaches only holders of that exact role for the active membership. Sharing, public visibility, role priority and matching permissions never expand the audience. A manager outside the audience can review a notice without adding a personal receipt.
 
 The staff shell checks outstanding notices on entry and after policy changes or publication. It refreshes at expiry and periodically to recover missed events. An incoming requirement keeps the open workspace mounted and makes its controls inaccessible while the notice is displayed. The server also calls `modules.bulletins.notices.blocked(a)` before normal work. Closing, signing, going off duty and finishing an already authorised document save remain available. Public and off-duty sessions have no staff queue. A super-admin can recover a mistaken publication without being blocked.
 

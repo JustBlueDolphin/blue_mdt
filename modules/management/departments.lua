@@ -5,6 +5,7 @@ return function(shared)
     local validate = shared.validate
     local directory = shared.directory
     local TYPES = shared.TYPES
+    local CHUNK = shared.CHUNK
     local contains = shared.contains
     local keys = shared.keys
     local may = shared.may
@@ -31,18 +32,19 @@ return function(shared)
         local roles = {}
         for _, role in ipairs(dept.roles) do
             local grades = {}
-            for job, set in pairs(role.grades) do
+            for job, set in pairs(dept.roleBased and {} or role.grades) do
                 for grade in pairs(set) do grades[#grades + 1] = { job = job, grade = grade } end
             end
             table.sort(grades, function(x, y) return x.job == y.job and x.grade < y.grade or x.job < y.job end)
-            roles[#roles + 1] = { id = role.id, name = role.name, rank = role.rank, colour = role.colour, admin = role.admin, grades = grades }
+            roles[#roles + 1] = { id = role.id, name = role.name, rank = role.rank, colour = role.colour,
+                admin = role.admin, defaultRole = role.defaultRole == true, grades = grades }
         end
 
         local m = a.memberships[dept.id]
 
         return {
             id = dept.id, name = dept.name, short = dept.short, type = dept.type, colour = dept.colour, logo = dept.logo,
-            requireDuty = dept.requireDuty, sort = dept.sort, jobs = jobs, roles = roles,
+            requireDuty = dept.requireDuty, sort = dept.sort, jobs = jobs, roles = roles, roleBased = dept.roleBased == true,
             rank = m and m.active and m.rank or nil,
             can = {
                 manage = may(a, 'departments.manage', dept.id, true),
@@ -126,17 +128,20 @@ return function(shared)
 
         return locked(function()
             if shortTaken(fields.short) then return nil, 'short_taken' end
-            if first and not MySQL.scalar.await('SELECT citizenid FROM players WHERE citizenid = ?', { first }) then return nil, 'unknown_person' end
+            if first then
+                first = MySQL.scalar.await('SELECT citizenid FROM players WHERE citizenid = ?', { first })
+                if not first then return nil, 'unknown_person' end
+            end
 
             local sort = 0
             for _, dept in pairs(directory.all()) do sort = math.max(sort, dept.sort or 0) end
 
             -- Every value is listed (NULLIF turns '' into NULL): a nil would leave a hole and shift the rest.
             local saved, failure = writing(a, function()
-                local ok, id = pcall(MySQL.insert.await, [[INSERT INTO blue_mdt_departments (name, short, type, colour, logo, require_duty, sort)
-                VALUES (?, ?, ?, ?, NULLIF(?, ''), ?, ?)]], {
+                local ok, id = pcall(MySQL.insert.await, [[INSERT INTO blue_mdt_departments (name, short, type, colour, logo, require_duty, sort, access_version)
+                VALUES (?, ?, ?, ?, NULLIF(?, ''), ?, ?, ?)]], {
                     fields.name, fields.short, fields.type, fields.colour or '#1971c2', fields.logo or '',
-                    fields.requireDuty == false and 0 or 1, sort + 1,
+                    fields.requireDuty == false and 0 or 1, sort + 1, 1,
                 })
                 if not ok then
                     if tostring(id):find('Duplicate entry', 1, true) then return nil, 'short_taken' end
@@ -147,15 +152,20 @@ return function(shared)
                 owed.departments, owed.seed = true, true
                 scheduleRetry()
 
-                -- Every department starts with a member role and an administrator role. Without a first administrator
-                -- it stays in the bootstrap state: only super-admins can administer it until someone holds Command.
+                -- Stable seed ids identify permission presets independently of names or priority.
+                local seeds = admin.departments.SEED
+                local baseName = fields.short
+                if baseName == 'SUPERVISOR' or baseName == 'COMMAND' then baseName = 'Member' end
+                local seedRole = 'INSERT INTO blue_mdt_roles (department_id, name, `rank`, is_admin, is_default, seed_grade) VALUES (?, ?, ?, ?, ?, ?)'
                 local statements = {
-                    { query = 'INSERT INTO blue_mdt_roles (department_id, name, `rank`, is_admin) VALUES (?, ?, ?, ?)', values = { id, 'Member', 0, 0 } },
-                    { query = 'INSERT INTO blue_mdt_roles (department_id, name, `rank`, is_admin) VALUES (?, ?, ?, ?)', values = { id, 'Command', 10, 1 } },
+                    { query = seedRole, values = { id, baseName, 0, 0, 1, seeds.base } },
+                    { query = seedRole, values = { id, 'Supervisor', 5, 0, 0, seeds.supervisor } },
+                    { query = seedRole, values = { id, 'Command', 10, 1, 0, seeds.command } },
                 }
                 if first then
-                    statements[#statements + 1] = { query = [[INSERT IGNORE INTO blue_mdt_role_members (role_id, citizenid, granted_by)
-                SELECT id, ?, ? FROM blue_mdt_roles WHERE department_id = ? AND is_admin = 1]], values = { first, a.citizenid, id } }
+                    -- The creator explicitly chose a bootstrap administrator before any jobs were mapped.
+                    statements[#statements + 1] = { query = [[INSERT INTO blue_mdt_role_members (role_id, citizenid, granted_by, job_scope)
+                SELECT id, ?, ?, NULL FROM blue_mdt_roles WHERE department_id = ? AND seed_grade = ? AND is_admin = 1]], values = { first, a.citizenid, id, seeds.command } }
                 end
                 if not MySQL.transaction.await(statements) then
                     MySQL.query.await('DELETE FROM blue_mdt_departments WHERE id = ?', { id })
@@ -300,6 +310,60 @@ return function(shared)
         end)
     end)
 
+    -- An assignment survives only for continuously linked jobs. Also discard any
+    -- old orphaned scope on relink. A change to the minimum grade keeps the link.
+    -- Apply this to the review model and persist it in the job-map transaction.
+    local function pruneScopes(after, previous, statements, details)
+        local batches, removed, narrowed = {}, 0, 0
+        for cid, grants in pairs(after.grants) do
+            for roleId, scope in pairs(grants) do
+                if scope ~= true then
+                    local changed = false
+                    for job in pairs(scope) do
+                        local wasLinked, nowLinked = previous[job] ~= nil, after.jobs[job] ~= nil
+                        if wasLinked ~= nowLinked then
+                            scope[job], changed = nil, true
+                        end
+                    end
+                    if changed then
+                        local encoded = ''
+                        if next(scope) then
+                            encoded = assert(json.encode(keys(scope)))
+                            narrowed = narrowed + 1
+                        else
+                            grants[roleId] = nil
+                            removed = removed + 1
+                        end
+                        -- Batch people with the same role and remaining scope.
+                        local key = roleId .. ':' .. encoded
+                        local batch = batches[key] or { role = roleId, scope = encoded, people = {} }
+                        batches[key] = batch
+                        batch.people[#batch.people + 1] = cid
+                    end
+                end
+            end
+        end
+        if not next(batches) then return end
+        details.assignments = { removed = removed, narrowed = narrowed }
+        for _, key in ipairs(keys(batches)) do
+            local batch = batches[key]
+            for i = 1, #batch.people, CHUNK do
+                local people = { table.unpack(batch.people, i, math.min(i + CHUNK - 1, #batch.people)) }
+                if batch.scope == '' then
+                    statements[#statements + 1] = {
+                        query = 'DELETE FROM blue_mdt_role_members WHERE role_id = ? AND citizenid IN (?) AND job_scope IS NOT NULL',
+                        values = { batch.role, people },
+                    }
+                else
+                    statements[#statements + 1] = {
+                        query = 'UPDATE blue_mdt_role_members SET job_scope = ? WHERE role_id = ? AND citizenid IN (?) AND job_scope IS NOT NULL',
+                        values = { batch.scope, batch.role, people },
+                    }
+                end
+            end
+        end
+    end
+
     mdt.callback('management.department.jobs', { perm = 'management.view' }, function(a, data)
         local id = validate.int(data.id, 1)
         if not id or type(data.jobs) ~= 'table' or #data.jobs > 16 then return nil, 'bad_request' end
@@ -337,6 +401,7 @@ return function(shared)
             for _, job in ipairs(keys(wanted)) do
                 statements[#statements + 1] = { query = 'INSERT INTO blue_mdt_department_jobs (department_id, job, min_grade) VALUES (?, ?, ?)', values = { id, job, wanted[job] } }
             end
+            if after.roleBased then pruneScopes(after, dept.jobs, statements, changes) end
 
             return { statements = statements, action = 'management.department.jobs', summary = 'Jobs changed', details = changes }
         end)

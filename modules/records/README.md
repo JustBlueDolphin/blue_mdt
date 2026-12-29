@@ -1,9 +1,8 @@
 # Records
 
-Incident reports, cases and evidence for blue_mdt. Module folder `records`; pages in `web/src/modules/records/`.
+Incident reports, cases and evidence for Watch MDT. Server code lives in `modules/records/` and pages in `web/src/modules/records/`.
 
-- **Reports**: rich text body, suspects / victims / witnesses / officers, charges per suspect copied from the penal
-  code, linked evidence, tags, restriction and sealing, and a draft → submitted → approved / returned workflow.
+- **Reports** cover the narrative, people, charges per suspect, evidence, tags, restrictions and seals. The [owning department determines the workflow](#report-workflow).
 - **Cases**: group reports, with a lead and assigned officers, priority, status, photo attachments and a summary doc.
 - **Evidence**: type, serial, location, photos, notes, links to reports and cases, and an append-only chain of custody
   across officers, lockers, release to a person and destruction.
@@ -13,34 +12,63 @@ All access goes through the foundation: `mdt.can` with the record, `mdt.sqlFilte
 plus audit entry per change. Restriction, sealing and tags use the core `records.access`, `records.setAccess` and
 `records.setTags` callbacks through `RecordTools`.
 
+## Report workflow
+
+The report’s **owning department** sets the workflow, even when a colleague reads it through sharing. Status never changes public visibility. The existing record access list (ACL), sharing rules, category limits and seals apply at every stage.
+
+### Police reports
+
+A new police report is a **Draft**. Authorised staff can already find and read it. Editors with `reports.edit` can change either stage without approval.
+
+| Action | Result |
+| --- | --- |
+| **Save draft** | Save the current details and narrative. The report stays **Draft**. |
+| **Publish** | Save the work and mark it **Published**. The audience stays the same. |
+| **Save changes** | Update a published report and keep it **Published**. |
+| **Revert to draft** | Mark the report unfinished again. This keeps the current content. |
+
+Only a **Draft** can be deleted, and the user needs `reports.delete`. Public release uses **MDT tools → Access** and the separate `reports.publish` permission.
+
+Older police reports marked **Awaiting approval** (`submitted`) or **Returned** appear as **Draft**. **Approved** appears as **Published**. This interpretation preserves the original review data and excludes police reports from approval queues.
+
+### Non-police reports
+
+| Action | Result | Required permission |
+| --- | --- | --- |
+| **Submit** | Send a draft or returned report for review. | `reports.edit` |
+| **Approve** | Approve another author’s submission. Nobody can approve their own report. | `reports.approve` |
+| **Return** | Send a submission back for corrections. | `reports.approve` |
+| **Reopen** | Move an approved report back to draft for editing or deletion. | `reports.approve` |
+
+Submitted and approved content stays locked for everyone, including super-admins. The lock covers details, people, charges, narrative and evidence links. Tags, access, sealing and case membership have separate checks. **Review next** opens another eligible submission by a different author.
+
 ## Permissions
 
-Category **Records**. Defaults are `{ department type = minimum rank }`; department admin roles hold all of them.
+In **Department → Permissions**, select **Records**. The table shows initial direct grants for fresh departments. Check the [saved rules and Everyone](../management/README.md#management-and-permissions) on an existing server. Explicit denials win.
 
-| Permission | Default | What it allows |
+| Permission | Initial role | What it allows |
 | --- | --- | --- |
-| `reports.view` | police 0, doj 0 | List and read reports |
-| `reports.create` | police 0 | Write new reports |
-| `reports.edit` | police 0 | Edit a draft or returned report: fields, narrative, people, charges, evidence links; submit it |
-| `reports.approve` | police 2 | Approve, return and reopen. Checked as the `approve` action, so it does not need `reports.edit` |
-| `reports.delete` | police 3 | Delete reports that are not approved |
-| `reports.access` | police 2 | Change who can read a report |
-| `reports.seal` | police 3 | Read and seal sealed reports |
-| `reports.publish` | none | Make a report readable by other departments |
-| `cases.view` | police 0, doj 0 | List and read cases |
-| `cases.create` | police 1 | Open cases |
-| `cases.edit` | police 1 | Edit cases, officers, linked reports and attachments |
-| `cases.delete` | police 3 | Delete cases |
-| `cases.access` / `cases.seal` / `cases.publish` | 2 / 3 / none | As for reports |
-| `evidence.view` | police 0, doj 0 | List and read evidence |
-| `evidence.create` | police 0 | Log evidence |
-| `evidence.edit` | police 0 | Edit details, photos and links |
-| `evidence.transfer` | police 0 | Add custody steps (transfer, release, destroy). Checked as the `transfer` action, so it does not need `evidence.edit` |
-| `evidence.delete` | police 3 | Delete entries logged by mistake (the custody log stays) |
-| `evidence.access` / `evidence.seal` / `evidence.publish` | 2 / 3 / none | As for reports |
-| `evidence.lockers` | police 3 | Manage the department's evidence lockers |
-| `report_templates.view` | police 0, doj 0 | Use the report templates |
-| `report_templates.create` / `report_templates.edit` | police 3, doj 1 | Change a template's wording for the first time / again |
+| `reports.view` | Police and DOJ base roles | List and read accessible reports, including police drafts |
+| `reports.create` | Police base | Start a report |
+| `reports.edit` | Police base | Edit unlocked content, publish or revert a police report, or submit a non-police report |
+| `reports.approve` | None | Approve, return or reopen non-police reports without needing `reports.edit` |
+| `reports.delete` | Police Command | Delete a police draft or a non-police report that is not approved |
+| `reports.access` | Police Supervisor | Manage report access |
+| `reports.seal` | Police Command | Read, seal and unseal protected reports |
+| `reports.publish` | None | Authorise public visibility in access settings, separately from **Publish** |
+| `cases.view` | Police and DOJ base roles | List and read accessible cases |
+| `cases.create` / `cases.edit` | Police Supervisor | Open or change cases, officers, linked reports and attachments |
+| `cases.delete` | Police Command | Delete a case |
+| `evidence.view` | Police and DOJ base roles | List and read evidence |
+| `evidence.create` / `evidence.edit` | Police base | Log or update evidence |
+| `evidence.transfer` | Police base | Record custody changes without needing `evidence.edit` |
+| `evidence.delete` | Police Command | Delete incorrect entries while retaining custody history |
+| `cases.access` / `evidence.access` | Police Supervisor | Manage case or evidence access |
+| `cases.seal` / `evidence.seal` | Police Command | Read, seal or unseal protected cases or evidence |
+| `cases.publish` / `evidence.publish` | None | Authorise public visibility |
+| `evidence.lockers` | Police Command | Manage department evidence lockers |
+| `report_templates.view` | Police and DOJ base roles | Use report templates |
+| `report_templates.create` / `report_templates.edit` | Police Command, DOJ Supervisor | Create and edit department wording. The first save needs both. |
 
 Rules beyond the foundation's:
 
@@ -62,46 +90,17 @@ Rules beyond the foundation's:
   **Replace with car in front** asks for confirmation before replacing that vehicle.
 - Details on reports, cases and evidence save when leaving a text field or changing a selection. A retry
   is available after a failed write. Other editors' changes to untouched fields are retained.
-- **Review next** after approval opens another eligible report by a different author.
+- If **Save draft** or **Save changes** is disabled, open **Narrative** and wait for the editor and any pending links or edits to finish.
 - **File with the court** prepares a draft with the report or case number and up to 20 parties and 20
   links. Suspects become defendants. Witnesses and officers carry over. Victims are left out. Verify the
   suggested parties, links and title before filing.
 
-## Report workflow and the approval lock
+## Workflow checks
 
-| Step | From | To | Permission | Who |
-| --- | --- | --- | --- | --- |
-| Submit | draft, returned | submitted | `reports.edit` | Anyone who may edit it |
-| Approve | submitted | approved | `reports.approve` (the `approve` action) | Never the author. No exception for super-admins: separation of duties is a workflow rule, not access |
-| Return | submitted | returned | `reports.approve` | Any approver, the author included. It works as a withdrawal and approves nothing |
-| Reopen | approved | draft | `reports.approve` | Any approver, the author included. The report then needs a fresh approval by someone else |
-
-Reopening sits behind `reports.approve`. It does not get a separate `reports.reopen` permission, because it only ever leads back to an approval by someone else.
-
-**Content is frozen from submit until return or reopen.** The rule is the same for everyone, approvers and super-admins included. Content means:
-
-- title, kind, location and time;
-- people;
-- charges;
-- evidence links on either side, including logging evidence with a link to the report;
-- the narrative (`report.body`).
-
-Submitted narratives are frozen too, not left editable by the author until review. The approver then approves exactly the text they read. An author who spots a mistake asks for a return, or returns it themselves if they hold `reports.approve`.
-
-These are not content, and stay changeable on submitted and approved reports:
-
-- tags, access and sealing (core `records.setTags` and `records.setAccess`);
-- membership in a case (the link belongs to the case);
-- the review fields of the status steps themselves.
-
-An approved report must be reopened before it can be deleted.
-
-How it is enforced:
-
-- One guard, `common.reportContent(id)`, reads the live status. Every content write runs it inside the checked mutation's `check`, under the report's record lock, after the last preparatory await. The evidence side runs it for links and for create-with-link, holding the report's lock too (see Concurrency).
-- Evidence linked to a submitted or approved report cannot be deleted (`linked_frozen_report`): that would take an exhibit off frozen content. Its custody rows are never deleted anyway.
-- The narrative's `canEdit` is the same guard. The server therefore refuses joins as editor, updates and Ctrl+S once a report is submitted or approved.
-- Submit, approve, return and reopen run inside `mdt.docs.lock`. Edits the room already accepted are saved before the status changes. An edit in flight finishes first. Edits that arrive meanwhile wait, then are refused. Open editors turn read only before the lock is released, and reopening gives them their edit right back.
+- `common.reportState` resolves the owning department and legacy status. The list, filters and dashboard use the same interpretation.
+- `common.reportContent` checks the current stage under the record lock for content writes, evidence links and the shared narrative. A submitted or approved non-police report blocks deletion of linked evidence (`linked_frozen_report`).
+- `records.reports.stage` rechecks the police owner, expected status and editor’s access. An ordinary save leaves the stage unchanged. If another editor changed it, reload before retrying.
+- Non-police submission and review use `mdt.docs.lock`. The server saves accepted edits and rechecks open editors before releasing the lock.
 
 ## Record types
 
@@ -119,7 +118,7 @@ Reference search is filtered by `mdt.sqlFilter` in SQL, so `#` chips never list 
 
 | Doc | Record | View | Edit |
 | --- | --- | --- | --- |
-| `report.body` | report | `reports.view` | `reports.edit`, and `canEdit`: draft or returned only |
+| `report.body` | report | `reports.view` | `reports.edit` and an editable stage. Police use Draft or Published. Other departments use Draft or Returned. |
 | `case.summary` | case | `cases.view` | `cases.edit` |
 | `evidence.notes` | evidence | `evidence.view` | `evidence.edit` |
 
@@ -131,8 +130,8 @@ Every callback takes and returns plain tables. Errors are codes, listed under th
 
 | Callback | Permission | Notes |
 | --- | --- | --- |
-| `records.reports.list` | `reports.view` | `page, perPage, query, status, kind, mine, person, reviewable`. Reviewable filters for eligible submitted reports. Rows include up to 4 suspects |
-| `records.reports.get` | `reports.view` | Report plus `bookings` (what was booked per suspect), people, charges, readable evidence and cases, `penalCode`, `can = { edit, submit, approve, return, reopen, delete, tags }` |
+| `records.reports.list` | `reports.view` | `page, perPage, query, status, kind, mine, person, tag, reviewable`. Reviewable limits results to eligible non-police submissions. Up to four suspects per row. |
+| `records.reports.get` | `reports.view` | Report, owner workflow (`direct` for police), bookings, people, charges, readable evidence and cases, `penalCode`, `can = { edit, publish, draft, submit, approve, return, reopen, delete, tags }` |
 | `records.here` | `reports.view` | Returns the current street or `no_location` |
 | `records.reports.create` | `reports.create` | `title, kind, location, occurred, visibility, department?, subject?`. A person or vehicle subject requires edit and read access → `{ id }`. With `call` the server fills title, street, time, units and vehicle from dispatch; one report per call and author, asking again returns the same one |
 | `records.dispatch.get` | `reports.view` | `id` → the call for the form. Only on duty, for calls of the officer's service or their own |
@@ -143,9 +142,10 @@ Every callback takes and returns plain tables. Errors are codes, listed under th
 | `records.reports.update` | `reports.edit` | Title, kind, location, occurred |
 | `records.reports.people` | `reports.edit` | Up to 40 `{ citizenid, role }`; civilians also need `people.view` |
 | `records.reports.charges` | `reports.edit` | Up to 60 `{ id? , citizenid, chargeId, count }`; kept rows keep their copy, new rows copy the current law |
-| `records.reports.submit` | `reports.edit` | Draft or returned → submitted |
-| `records.reports.review` | `reports.approve` | `decision = approve, return, reopen`, `note`; notifies the author |
-| `records.reports.delete` | `reports.delete` | Not while approved |
+| `records.reports.stage` | `reports.edit` | Police only. Send `{ id, status }` with `published` or `draft` to change stage. Returns the new status. |
+| `records.reports.submit` | `reports.edit` | Non-police only. Draft or returned → submitted. |
+| `records.reports.review` | `reports.approve` | Non-police only. Send `decision` (`approve`, `return` or `reopen`) and `note`. Notifies the author. |
+| `records.reports.delete` | `reports.delete` | Police drafts only. Reopen an approved non-police report first. |
 | `records.charges.search` | `reports.view` | Current penal code charges, `query`, or `favourites` = up to 12 charge ids for the officer's own quick list |
 | `records.cases.list` | `cases.view` | `page, perPage, query, status, priority, mine`; closed cases hidden unless asked |
 | `records.cases.get` | `cases.view` | Case plus readable reports, evidence, officers, attachments, `can = { edit, delete, tags }` |
@@ -180,7 +180,7 @@ Foundation codes such as `no_permission`, `restricted` and `not_found` pass thro
 
 - Every write holds the record's lock (`mdt.records.lock`), the same lock that checked mutations, `setAccess`, tag changes and `docs.lock` take. The module has no lock of its own.
 - Writes that span records hold every record involved through the commit, with `mdt.records.lockMany` (sorted order, never nested inside a single `records.lock`):
-  - an evidence link or unlink, from either side, and create-with-link: the evidence and the report or case. The new evidence's id is locked before its envelope exists. A report cannot be submitted, approved or resealed until the link has landed;
+  - an evidence link, unlink or create-with-link locks the evidence and the report or case. A report’s stage or seal can change only after the link is saved.
   - a case link: the case and the report;
   - an evidence delete: the evidence and every report it is linked to. Links only change under the evidence lock, so the set read under the locks is final. A link added between the first read and the locks costs one more pass (at most three, then `stale`).
 - Because every link path locks the evidence, the 50-links-per-item cap is counted under that lock and cannot be passed by writers editing different sides.
@@ -198,7 +198,7 @@ Foundation codes such as `no_permission`, `restricted` and `not_found` pass thro
 
 ## Dashboard
 
-- `reports.week`: reports created in the last 7 days against the 7 before, under the viewer's policy, as `{ value, previous, hint }`. Viewers with `reports.approve` also see the pending-approval count in `hint`.
+- `reports.week` compares the last seven days with the preceding seven. Its hint counts visible police drafts and eligible non-police submissions awaiting the viewer’s approval. Unfinished work can predate this week.
 
 ## Exports
 
@@ -245,5 +245,6 @@ The custody table is append-only. The module only ever INSERTs into it, and the 
 - Reports cannot be duplicated or merged.
 - A case's reports are linked one at a time.
 - Evidence once released or destroyed takes no further custody steps.
+- The browser preview uses sample records. Check actual department sharing, categories, seals and roles in FiveM before rollout.
 
 Made with AI.

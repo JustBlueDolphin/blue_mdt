@@ -1,6 +1,7 @@
 <script>
     import { untrack } from 'svelte'
-    import { Button, Toggle } from '$kit'
+    import { Button } from '$kit'
+    import Toggle from '$lib/components/Toggle.svelte'
     import Card from '$lib/components/Card.svelte'
     import TextField from '$lib/components/TextField.svelte'
     import { money, whole } from './common.js'
@@ -39,7 +40,7 @@
             {#snippet actions()}
                 <label class="label flex items-center gap-2">
                     {form.enabled ? 'On' : 'Off'}
-                    <Toggle checked={form.enabled} onchange={(value) => form.enabled = value} />
+                    <Toggle label="City budget" checked={form.enabled} onchange={(value) => form.enabled = value} />
                 </label>
             {/snippet}
             <p class="text-sm text-muted">When the budget is off, taxes and daily payments stop. The state pays wages.</p>

@@ -219,7 +219,15 @@ function api.register(name, options, handler)
         if not actor.current(a) then return { ok = false, error = 'session_changed' } end
 
         local result = respond(name, handler, options, a, data)
-        if not actor.current(a) then return { ok = false, error = 'session_changed' } end
+        if not actor.current(a) then
+            -- Qbox can refresh the submitting officer during a pay rollback. Return only
+            -- the generic failure to that same character, never a result from the old session.
+            if name == 'pd.pay' and result.error == 'pay_failed' then
+                local live = actor.get(src)
+                if live and live.citizenid == a.citizenid then return { ok = false, error = 'pay_failed' } end
+            end
+            return { ok = false, error = 'session_changed' }
+        end
         return result
     end
     registered[name] = invoke

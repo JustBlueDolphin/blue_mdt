@@ -123,7 +123,7 @@ function files.overview(a, dept, page, query, filter, certificate, target, rank,
         if member.specialtyTitle then haystack = haystack .. ' ' .. member.specialtyTitle:lower() end
         local pass = filter == 'all' or member[filter] > 0
         if eligibleFor then
-            pass = not selected[cid] and cid ~= a.citizenid and member.rank < can.rank
+            pass = not selected[cid] and policy.canSupervise(a, dept, people[cid])
             member.awardVersion = member.awardVersion or 0
         end
         if certificate and (filter == 'due' or filter == 'expired') then pass = selected[cid] == filter end
@@ -131,9 +131,10 @@ function files.overview(a, dept, page, query, filter, certificate, target, rank,
             matches[#matches + 1] = member
         end
     end
+    local seniority = dept.roleBased and 'grade' or 'rank'
     table.sort(matches, function(x, y)
         if x.specialtyRank ~= y.specialtyRank then return (x.specialtyRank or 0) > (y.specialtyRank or 0) end
-        if x.rank ~= y.rank then return x.rank > y.rank end
+        if x[seniority] ~= y[seniority] then return x[seniority] > y[seniority] end
         if x.name ~= y.name then return x.name < y.name end
         return x.citizenid < y.citizenid
     end)
@@ -190,11 +191,13 @@ function files.file(a, dept, cid, page)
     if not policy.current(a, dept) then return nil, 'no_permission' end
     local member, now = policy.summary(visible[cid]), os.time()
     policy.presence(dept, member)
-    local lower = cid ~= a.citizenid and member.rank < a.memberships[dept.id].rank
+    local lower = policy.canSupervise(a, dept, visible[cid])
     local can = { certify = lower and permissions.certify, train = lower and permissions.train,
-        assign = lower and permissions.assign, history = private }
+        assign = permissions.assign and cid ~= a.citizenid and (a.superadmin or member.rank < permissions.rank), history = private }
     if dept.type == 'police' then
-        can.employment = lower and employment.canEdit(a, dept, visible[cid], roles)
+        -- Employment checks the exact job the manager is working, which can
+        -- differ from the job selected for a multi-job personnel file.
+        can.employment = employment.canEdit(a, dept, visible[cid], roles)
         if not policy.current(a, dept) then return nil, 'no_permission' end
     end
 
@@ -218,7 +221,7 @@ function files.file(a, dept, cid, page)
             specialtyTitle = entry.specialty_title, previousTitle = entry.previous_title,
             note = entry.note, at = entry.occurred_at, by = author(entry), expiresAt = entry.expires_at }
     end
-    return { member = member, can = can, roles = roles, certificates = certificates, followups = open,
+    return { member = member, can = can, roles = roles, roleBased = dept.roleBased == true, certificates = certificates, followups = open,
         history = mdt.validate.pageResult(rows, total, page) }
 end
 

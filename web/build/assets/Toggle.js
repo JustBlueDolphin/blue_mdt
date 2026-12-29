@@ -1,0 +1,1 @@
+import{Ct as e,F as t,J as n,Kt as r,St as i,gt as a,kt as o,qt as s,vt as c}from"./api.js";var l=c(`<button type="button" role="switch" class="svelte-d39fdc"></button>`);function u(i,c){s(c,!0);let u=t(c,`checked`,3,!1);var d=l();o(()=>{n(d,`aria-checked`,!!u()),n(d,`aria-label`,c.label)}),e(`click`,d,()=>c.onchange?.(!u())),a(i,d),r()}i([`click`]);export{u as t};

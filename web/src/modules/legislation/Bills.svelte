@@ -1,6 +1,7 @@
 <script>
     // Bills: drafts, reviews, votes and their outcome. New laws start here; amendments start on the law page.
-    import { Button, Toggle } from '$kit'
+    import { Button } from '$kit'
+    import Toggle from '$lib/components/Toggle.svelte'
     import { throttledReload } from '$lib/reload.js'
     import { call, onPush } from '$lib/api.js'
     import { ago, dateTime } from '$lib/format.js'
@@ -140,7 +141,10 @@
 {#if process}
     <Modal title="Bill settings" onclose={() => (process = null)}>
         <label class="label flex items-center justify-between gap-2">Require review before voting <Toggle checked={process.review} onchange={(v) => (process.review = v)} /></label>
-        <Select label="Default voters" bind:value={process.voterRole} placeholder="Choose people for each bill" options={roles} />
+        <Select label="Default voter role" bind:value={process.voterRole} placeholder="Choose voters for each bill" options={roles} />
+        {#if session.departments.some((d) => d.roleBased && d.type === 'doj')}
+            <p class="text-[13px] text-muted">Without a Justice role selected, City Hall bills go to Justice members with voting rights.</p>
+        {/if}
         <div class="grid grid-cols-3 gap-3">
             <TextField label="Quorum %" type="number" bind:value={process.quorum} />
             <TextField label="Majority above %" type="number" bind:value={process.majority} />

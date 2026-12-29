@@ -12,7 +12,7 @@
     import Booking from './Booking.svelte'
     import { CHARGE_CLASS, recordError } from './common.js'
 
-    let { id, suspects, charges, bookings, canEdit = false, penalCode = true, onsaved } = $props()
+    let { id, suspects, charges, bookings, canEdit = false, penalCode = true, onsaved, saving = $bindable(false) } = $props()
 
     const storageKey = () => 'mdt:charges:' + session.me?.citizenid
     function savedIds() {
@@ -31,7 +31,6 @@
     let query = $state('')
     let results = $state([])
     let searchError = $state(null)
-    let saving = $state(false)
     let timer
     let request = 0
 

@@ -24,6 +24,7 @@ return function(shared)
         return {
             superadmin = a.superadmin,
             citizenid = a.citizenid,
+            job = a.job, grade = a.grade, gradeKnown = a.gradeKnown,
             rank = m and m.active and m.rank or -1,
             holds = function(perm)
                 if held[perm] == nil then held[perm] = contains(mdt.granting(a, perm), deptId) end
@@ -42,7 +43,7 @@ return function(shared)
     local function grantRows(dept)
         local ids = roleIds(dept)
         if #ids == 0 then return {} end
-        return chunked('SELECT role_id, citizenid FROM blue_mdt_role_members WHERE role_id IN (?)', ids)
+        return chunked('SELECT role_id, citizenid, job_scope FROM blue_mdt_role_members WHERE role_id IN (?) AND job_scope IS NULL', ids)
     end
 
     local function jobRows(jobs)
@@ -50,20 +51,33 @@ return function(shared)
         return chunked("SELECT citizenid, `group` AS job, grade FROM player_groups WHERE type = 'job' AND `group` IN (?)", jobs)
     end
 
-    ---Every job row and every individual grant of these people, in any department.
+    local function employment(cids)
+        return chunked("SELECT citizenid, `group` AS job, grade FROM player_groups WHERE type = 'job' AND citizenid IN (?)", cids)
+    end
+
+    ---Collect every job and unrestricted grant for these people. The directory
+    ---supplies scoped assignments. An orphaned grant cannot restore access.
     ---@param cids table<string, true>
     ---@param people MgmtPeople
     ---@param grants table[]
     local function gather(cids, people, grants)
-        local list = {}
+        local pending = {}
         for cid in pairs(cids) do
-            if not people[cid] then people[cid] = {}; list[#list + 1] = cid end
+            if not people[cid] then pending[#pending + 1] = cid end
+        end
+        local list = {}
+        for _, row in ipairs(chunked('SELECT citizenid FROM players WHERE citizenid IN (?)', pending)) do
+            local cid = row.citizenid
+            if cids[cid] and not people[cid] then
+                people[cid] = {}
+                list[#list + 1] = cid
+            end
         end
         if #list == 0 then return end
-        for _, row in ipairs(chunked("SELECT citizenid, `group` AS job, grade FROM player_groups WHERE type = 'job' AND citizenid IN (?)", list)) do
+        for _, row in ipairs(employment(list)) do
             table.insert(people[row.citizenid], { job = row.job, grade = row.grade })
         end
-        for _, row in ipairs(chunked('SELECT role_id, citizenid FROM blue_mdt_role_members WHERE citizenid IN (?)', list)) do
+        for _, row in ipairs(chunked('SELECT role_id, citizenid, job_scope FROM blue_mdt_role_members WHERE citizenid IN (?) AND job_scope IS NULL', list)) do
             grants[#grants + 1] = row
         end
     end
@@ -102,11 +116,11 @@ return function(shared)
 
         local verdict, detail = model.review(change, reviewer(a, deptId, perms))
         if verdict then return verdict, detail end
-        if model.lockout(change, deptId, people, perms) then return 'last_admin' end
+        if model.lockout(change, deptId, people) then return 'last_admin' end
 
         -- Some candidate stops administering another department (a deny here reaches their other memberships):
         -- check that department with all of its own candidates.
-        for _, otherId in ipairs(model.touched(change, perms)) do
+        for _, otherId in ipairs(model.touched(change)) do
             local other = directory.get(otherId)
             if other then
                 local theirs = {}
@@ -118,7 +132,7 @@ return function(shared)
                 wide.before, wide.after = worlds(deptId, before, after, grants)
                 local subset = {}
                 for cid in pairs(theirs) do subset[cid] = people[cid] end
-                if model.lockout(wide, otherId, subset, perms) then return 'last_admin', other.name end
+                if model.lockout(wide, otherId, subset) then return 'last_admin', other.name end
             end
         end
 
@@ -222,6 +236,7 @@ return function(shared)
     end
 
     shared.reviewer = reviewer
+    shared.employment = employment
     shared.shape = shape
     shared.change = change
     shared.qbxJobs = qbxJobs

@@ -127,11 +127,26 @@ local function vinRecords(vins)
     return out
 end
 -- A VIN is shown only while blue_vin can read it and it is not scratched (fails closed).
+local function readableVin(record)
+    return type(record) == 'table' and not record.scratched and record.status ~= 'scratched'
+end
 ---@param known table<string, table>? records already fetched with vinRecords
 local function vinHidden(vin, known)
     local live
     if known then live = known[vin] else live = external('blue_vin', 'GetRecord', vin) end
-    return type(live) ~= 'table' or live.scratched == true
+    return not readableVin(live)
+end
+-- BOLOs keep a stable vehicle reference. Resolve an exact plate only if both
+-- the registration and its current plate are visible. Other searches must
+-- still work when the optional registry is unavailable.
+local function boloByPlate(a, plate)
+    if GetResourceState('blue_vin') ~= 'started' or not mdt.can(a, 'vehicle.view', nil, { silent = true }) then return end
+    local vin = vinByPlate(plate)
+    if not vin then return end
+    local id = 'v:' .. vin
+    if not mdt.can(a, 'vehicle.view', ref('vehicle', id), { silent = true }) then return end
+    local record = external('blue_vin', 'GetRecord', vin)
+    if readableVin(record) and record.vin == vin and policy.plate(record.plate) == plate then return id end
 end
 -- The MDT title is a snapshot from the first lookup. Plates can change while the VIN stays the same.
 local function registrationTitle(record, vin)
@@ -158,7 +173,7 @@ local function announceBolo(id, subject, opened)
     -- Resolved by announce at delivery, after its own awaits: a VIN scratched meanwhile never goes out.
     announce.emit(opened and 'bolo.created' or 'bolo.closed', { type = 'bolo', id = id }, { vin = vin and function()
         local record = external('blue_vin', 'GetRecord', vin)
-        return type(record) == 'table' and not record.scratched and vin or nil
+        return readableVin(record) and vin or nil
     end or nil })
 end
 
@@ -248,17 +263,19 @@ local function list(a, kind, data, openOnly)
         result.stock = true
         return result
     end
-    local plate = kind == 'vehicle' and policy.plate(query)
-    local currentVin, problem
-    if plate then
-        currentVin, problem = vinByPlate(plate)
-        if not currentVin and problem ~= 'not_found' then return nil, problem end
+    local plate = (kind == 'vehicle' or kind == 'bolo') and policy.plate(query)
+    local subject, problem
+    if plate and kind == 'vehicle' then
+        subject, problem = vinByPlate(plate)
+        if not subject and problem ~= 'not_found' then return nil, problem end
+    elseif plate then
+        subject = boloByPlate(a, plate)
     end
     where = where .. ' AND x.kind = ? AND (x.title LIKE ? OR x.subject LIKE ?'
     params[#params+1] = kind; params[#params+1] = v.like(query); params[#params+1] = v.like(query)
-    if type(currentVin) == 'string' then
+    if type(subject) == 'string' then
         where = where .. ' OR x.subject = ?'
-        params[#params+1] = currentVin
+        params[#params+1] = subject
     end
     where = where .. ')'
     if openOnly then where = where .. " AND x.status = 'open'" end
@@ -278,7 +295,7 @@ local function list(a, kind, data, openOnly)
         local visible = true
         if kind == 'vehicle' then
             local live = known[item.subject]
-            visible = live and not live.scratched
+            visible = readableVin(live)
             if visible then
                 item.title = registrationTitle(live, item.subject)
                 visible = query == '' or item.title:lower():find(query:lower(), 1, true) ~= nil
@@ -329,7 +346,7 @@ for kind in pairs(kinds) do
             end
             for _, item in ipairs(items) do
                 local live = kind ~= 'vehicle' or known[item.id:sub(3)]
-                if live and (type(live) ~= 'table' or not live.scratched) then
+                if kind ~= 'vehicle' or readableVin(live) then
                     local title = kind == 'vehicle' and registrationTitle(live, item.id:sub(3)) or item.title
                     out[item.id] = { title = title, subtitle = item.status }
                 end

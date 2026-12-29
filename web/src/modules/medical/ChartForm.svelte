@@ -1,6 +1,7 @@
 <script>
     import { untrack } from 'svelte'
-    import { Button, Toggle } from '$kit'
+    import { Button } from '$kit'
+    import Toggle from '$lib/components/Toggle.svelte'
     import { call } from '$lib/api.js'
     import { toast } from '$lib/ui.svelte.js'
     import Modal from '$lib/components/Modal.svelte'

@@ -1,6 +1,7 @@
 <script>
     // Posting a bulletin: details here, the text on the bulletin's own page in the shared editor.
-    import { Button, Toggle } from '$kit'
+    import { Button } from '$kit'
+    import Toggle from '$lib/components/Toggle.svelte'
     import { call } from '$lib/api.js'
     import { open } from '$lib/router.svelte.js'
     import { department, session } from '$lib/session.svelte.js'

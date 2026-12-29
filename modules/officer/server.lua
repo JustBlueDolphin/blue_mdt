@@ -28,6 +28,8 @@ mdt.permission('officers.seal', 'Seal officers', 'Access sealed officer records.
 mdt.permission('officers.publish', 'Publish officers', 'Make officer records public.', { category = 'Department' })
 
 mdt.upload.purpose('officer.photo', { permission = 'officers.photo' })
+-- Uploads prepare a file. The target officer is checked again in mayChange before attachment.
+mdt.upload.purpose('officer.managed', { permission = 'officers.manage' })
 
 -- The live notes on each profile. Anyone who may see the officer reads them; officers.notes edits them.
 mdt.doc('officer.notes', { label = 'Officer notes', record = 'officer', view = 'officers.view', edit = 'officers.notes' })

@@ -2,7 +2,7 @@
 
 **Made with AI** for the Blue-Box MDT. This checklist describes the stock distribution. A server can disable modules, change grants or add optional providers.
 
-[How to use it](USAGE.md) · [Server setup](QUICKSTART.md) · [README](../README.md)
+[How to use it](USAGE.md) · [Server setup](../README.md#install) · [README](../README.md)
 
 **Included** means the release supplies the workflow. **Configurable** needs a server setting, form, mapping or permission. **Partial** identifies a specific limit. **Integration** requires a companion resource for all or part of the workflow.
 
@@ -11,9 +11,9 @@
 | Capability | Coverage | Behaviour |
 | --- | --- | --- |
 | Web access | Optional | A [self-hosted staff website](BROWSER.md) pairs with a two-minute in-game code. It shares records, roles, notice gates and live documents. Dispatch, proximity and custody actions remain in FiveM. |
-| Global search | Included | Search permitted people, officers, reports, cases, laws, documents, tags and other registered records. Open forms you qualify to answer. Private application answers and review notes stay out of search. |
+| Global search | Included | **Search** beside the tabs or **Ctrl+K** opens a dropdown of permitted people, officers, reports, cases, laws, documents, tags and other registered records. Open forms you qualify to answer. Private application answers and review notes stay out of search. |
 | Advanced filters | Included | Page-specific filters include report status, report type, tags, authorship, department, rank, audience and dates where relevant. A tag result links to reports visible to that user. |
-| Tabs | Included | A compact menu, pinning, drag to reorder, a visible destination, history navigation and keyboard shortcuts. Up to 12 tabs. |
+| Tabs | Included | The Watch MDT charcoal and amber top bar has a hamburger **Menu** (**M**). Tabs support pinning, drag to reorder, a visible destination, history navigation and keyboard shortcuts. Up to 12 tabs. |
 | Active warrants and BOLOs | Included | Action lists link to the appropriate records. Open warrants show a name and the stored mugshot where available, with confirmation before opening. |
 | Notices | Included | An unread summary, a targeted inbox, receipts, deadlines, revisions and withdrawals. Required notices block ordinary staff work until the current version is acknowledged. |
 | Intensive care | Included | Current admissions on the clinical dashboard and ICU list. Signed admission, step-down and history are separate from public alerts. See [Medical](../modules/medical/README.md). |
@@ -26,8 +26,8 @@
 | Image storage | Optional | [Arkser and screencapture](QUICKSTART.md#optional-arkser-photo-storage) support mugshots, staff photos, evidence, cases and court attachments. A paired browser can drop, paste or select files with an Arkser token on the server. Approved HTTPS links and existing FiveManage URLs also work. |
 | Priors and linked records | Included | Citizen timeline, reports, arrests and sentences, licences and warrants respect visibility. Active warrants come first. |
 | Judicial expungement | Included | An authorised justice user can hide a settled sentence with a signed reason. Authorised justice administrators can review and reverse it. No destructive history purge, refund or release from custody. |
-| Government personnel | Included | Combined DPS roster with department filters. Department-scoped edits, mapped and individual roles, separate certification and training histories, rank ladders and unit leads. |
-| Job and department management | Partial | Existing Qbox jobs and grades map to departments and ranked roles. Police managers can hire with consent, change grades, dismiss and maintain eligible grade titles and pay. Other departments use shared personnel and training tools. No universal job creation or nested subdepartment payroll editor. |
+| Government personnel | Included | Combined DPS roster, duty and unit information, callsign editing in **My profile**, named access roles, department training records and separate certification ranks. |
+| Job and department management | Partial | A linked Qbox job and minimum grade establish department eligibility. Qbox retains employment, ranks and payroll. Police managers can hire with consent, change grades, dismiss and maintain eligible grade titles and pay. Other departments use shared personnel and training tools. No universal job creation or nested subdepartment payroll editor. |
 | Private medical charts | Included | Clinical records per character, care notes, allergies, medication, emergency contact, assessments, selected disclosures and ICU handoffs. Access requires the appropriate service and permissions, with the server administrator override documented in the module guide. |
 | Medical tags and death records | Partial | Structured clinical fields, alerts and death documentation. No separate designer for medical tags or configurable autopsy report flag with a dedicated time-of-death field. |
 
@@ -35,6 +35,8 @@
 
 | Capability | Coverage | Behaviour |
 | --- | --- | --- |
+| Police reports | Included | Staff with access see **Draft** work. Editors can **Save draft**, **Publish** without approval, **Save changes** or **Revert to draft**. Only drafts can be deleted with permission. |
+| Other reports | Included | Non-police owners keep submission, review, return, approval and reopening. For all reports, status leaves public visibility, sharing, category rules, record access and seals intact. |
 | Report categories | Partial | Incident, arrest, traffic, use of force, investigation and other. Departments can limit access to each category. The release uses predefined types and icons. It does not include a Font Awesome category or renderer builder. |
 | Report templates | Included | 16 suggested templates and editable departmental wording. Append text to existing notes. Multiple users can work in the shared document editor. |
 | Dockets, subpoenas and specialist reports | Partial | Court filings, calendar, published documents and clinical files have their own workflows. There is no arbitrary renderer selector for general, criminal, civil, subpoena and medical formats. |
@@ -64,9 +66,9 @@
 | --- | --- | --- |
 | Applications builder | Included | Five starting templates, blank forms, seven question types, required fields, question order and preview. Set access independently for applicants, editors and readers. [Form guide](../modules/applications/README.md). |
 | Applications lifecycle | Included | Open to all signed-in characters, selected jobs or active roles. Private reviewer notes, applicant feedback, withdrawal, correction, closure, reopening and confirmed permanent deletion. A successful application does not automatically hire, transfer or promote a person. |
-| Role manager | Included | Create, edit, rank and remove roles, map current job grades and add individual assignments. Change rights by role or compare one right across ranks. Seniority and recovery checks protect the last administrator. |
+| Role manager | Included | Named roles carry direct permissions. Compare them by role or action. Priority protects role administration only. A higher priority never carries another role’s permissions. |
 | Everyone | Configurable | An empty-by-default grant baseline shared by active departments. A server administrator controls it. Explicit denials win. It has no effect on who can log in as a civilian. |
-| Automatic assignment | Configurable | Departments map existing jobs and eligible grades. Grade-based roles follow job changes, with separate manual grants. There is no independent default-role switch for each job. |
-| Who can grant what | Partial | Scoped assignment, rank limits, permission ceilings and licensing controls. There is no arbitrary per-role list of grantable roles and licence types. |
+| Department base role | Configurable | A fresh department’s base role uses the department’s short name and applies to qualifying employees. A super-admin manages it. **Supervisor** and **Command** require explicit assignment. [Existing departments keep prior scopes](QUICKSTART.md#upgrade-and-check-access). |
+| Individual assignments | Included | New grants require qualifying employment and apply with the matching active job. Qbox promotions do not assign roles. Permission and priority checks limit delegation. |
 | Category limits | Included | Departments can narrow Reports, SOPs and Bulletins to hidden, read-only or editable by default and by assigned role. Seals, duty, record access and ordinary permissions remain in force. |
 | Operational controls | Included | Permissions cover individual actions, including staffing, reports, expungement, medical work, charges, documents and forms. Some server-level choices stay in Lua configuration. Read [Management](../modules/management/README.md) before delegating privileged access. |

@@ -20,13 +20,16 @@ The same flow works for police, justice, legal and civil departments. Only templ
 
 ## Setting up another department
 
-Super-admins can use **Management → Department → New department → Service template**. Choose a profile and review the name, short code, type and colour. A duplicate code needs to be changed. Check the duty requirement and optional initial administrator before creating it. The standard Member and Command roles are created. The template leaves all Qbox job mappings empty.
+A [server administrator](QUICKSTART.md#first-administrator) can select **Management → Department → New department → Service template**. Check the name, short code, type, colour and duty rule. Clinical services use EMS. Corrections, dispatch and state security start as civil templates. The choice affects available tools and private files.
 
-Link an existing job in **Jobs** and choose the minimum grade. In **Roles**, review mappings, then use **Permissions** to check inheritance and **Sharing** to review record visibility. Clinical services use the EMS type. Corrections, dispatch and state security start as civil templates so an operator can choose which access to grant. Recheck the type before saving because types affect the defaults and the scope of private files.
+1. Under **Department jobs**, link an existing Qbox job and set the minimum grade for membership. The template leaves jobs empty. Hiring, rank and pay stay in Qbox.
+2. Under **Roles**, check the base role named after the department, such as **LSPD**. A super-admin chooses which role qualifying employees receive automatically. Assign **Supervisor** or **Command** individually. **Command** gives department administrator access. A new assignment applies only with a matching active job.
+3. In **Permissions**, check each role’s direct rules and the **Everyone** baseline. Denials win. Delegation priority protects role administration only. A Qbox promotion never adds specialist roles.
+4. Under **Sharing**, check who can read departmental records. Test the setup with an ordinary employee and someone assigned a specialist role.
 
-When creating a role, choose **Copy a guide title** to fill its name from the matching service. Set the role's seniority and administrator flag separately. The same title picker appears when an authorised police boss edits a Qbox grade under **Ranks and pay**. It leaves pay and grade numbers unchanged. A title already used by another role or grade is disabled in the corresponding picker.
+In **PD Command → Ranks and pay**, **Copy a guide title** fills in the Qbox title. Grade numbers, pay and MDT role assignments stay unchanged.
 
-Initial seeding uses the configured job types and explicit job overrides in `config/server.lua`. A completed seed preserves local changes, including intentional deletions. The seeder keeps distinct roles for duplicate grade titles. Invalid or ambiguous grade numbers skip that job with a warning. Correct the definition and restart to retry it.
+Initial seeding uses job types and overrides in `config/server.lua`. Completed seeds preserve local changes. Existing departments follow the [one-time upgrade](QUICKSTART.md#upgrade-and-check-access) and receive no automatic base role.
 
 ## Profiles
 

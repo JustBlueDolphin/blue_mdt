@@ -18,6 +18,7 @@ local departments = require 'server.core.departments'
 ---@field job string
 ---@field jobLabel string
 ---@field grade integer
+---@field gradeKnown boolean Qbox supplied a level for the selected job
 ---@field gradeLabel string
 ---@field onduty boolean
 ---@field superadmin boolean
@@ -28,6 +29,17 @@ local departments = require 'server.core.departments'
 ---@field perms table<string, integer[]> cache: permission -> active departments granting it
 
 local actor = {}
+
+-- Callers have already checked this job's minimum grade. Return the automatic
+-- role and an explicit assignment separately, as both can apply at once.
+function actor.jobRole(dept, role, citizenid, job, grade)
+    if dept.roleBased then
+        local jobs = role.jobMembers and role.jobMembers[citizenid]
+        return role.defaultRole == true, jobs ~= nil and jobs[job] == true
+    end
+    local grades = role.grades[job]
+    return grades ~= nil and grades[grade] == true, false
+end
 
 -- Browsers need their own source for live document rooms, permissions, rate limits and tabs.
 -- Never reuse a player's network ID or inherit a server ACE from a browser connection.
@@ -65,12 +77,19 @@ local function isSuperAdmin(src, citizenid)
     return config.ace and IsPlayerAceAllowed(tostring(src), config.ace) or false
 end
 
+-- An incomplete job snapshot during a transfer is not a grade-zero hire.
+local function jobLevel(job)
+    local level = type(job.grade) == 'table' and job.grade.level
+    if job.name and type(level) == 'number' and level >= 0 and level % 1 == 0 then return level end
+end
+
 ---@param src integer
 ---@return MdtActor?
 local function build(src, data)
     if not data.citizenid then return nil end
     local job = data.job or {}
-    local grade = job.grade and job.grade.level or 0
+    local level = jobLevel(job)
+    local grade = level or 0
     local onduty = job.onduty == true
     local charinfo = data.charinfo or {}
     local browser = browsers[src]
@@ -84,7 +103,8 @@ local function build(src, data)
         job = job.name or 'unemployed',
         jobLabel = job.label or '',
         grade = grade,
-        gradeLabel = job.grade and job.grade.name or '',
+        gradeKnown = level ~= nil,
+        gradeLabel = type(job.grade) == 'table' and job.grade.name or '',
         onduty = onduty,
         superadmin = not browser and isSuperAdmin(src, data.citizenid),
         web = browser ~= nil,
@@ -122,13 +142,15 @@ local function build(src, data)
     for _, deptId in ipairs(departments.forJob(self.job)) do
         local dept = departments.get(deptId)
 
-        if dept and grade >= (dept.jobs[self.job] or 0) then
+        local minimum = dept and dept.jobs[self.job]
+        if minimum and (not dept.roleBased or self.gradeKnown) and grade >= minimum then
             local m = membership(deptId, true)
             self.primary = self.primary or deptId
 
             for _, role in ipairs(dept.roles) do
-                local grades = role.grades[self.job]
-                if grades and grades[grade] then addRole(m, role) end
+                -- Only the selected Qbox job activates a scoped assignment.
+                local automatic, assigned = actor.jobRole(dept, role, self.citizenid, self.job, grade)
+                if automatic or assigned then addRole(m, role) end
             end
         end
     end
@@ -175,6 +197,26 @@ function actor.unbindBrowser(src)
     browsers[src], cache[src], generations[src] = nil, nil, nil
 end
 
+-- A Qbox notification can arrive after the live job has changed. Recheck
+-- named assignments immediately, including entry into a newly eligible job.
+-- Legacy departments continue to refresh on their normal Qbox events.
+local function changedJob(a, job)
+    job = job or {}
+    local name = job.name or 'unemployed'
+    local level = jobLevel(job)
+    if a.job == name and a.grade == (level or 0) and a.gradeKnown == (level ~= nil)
+        and a.onduty == (job.onduty == true) then return false end
+    for id in pairs(a.memberships) do
+        local dept = departments.get(id)
+        if dept and dept.roleBased then return true end
+    end
+    for _, id in ipairs(departments.forJob(name)) do
+        local dept = departments.get(id)
+        if dept and dept.roleBased then return true end
+    end
+    return false
+end
+
 ---The actor for a player, built on first use.
 ---@param src integer
 ---@return MdtActor?
@@ -209,7 +251,7 @@ function actor.get(src)
     local cached = cache[src]
     if cached and cached.citizenid == player.PlayerData.citizenid and cached.generation == (generations[src] or 0) then
         -- Staff rank can change without a job event (ACE granted or taken at runtime): rebuild then.
-        if cached.superadmin == isSuperAdmin(src, cached.citizenid) then return cached end
+        if cached.superadmin == isSuperAdmin(src, cached.citizenid) and not changedJob(cached, player.PlayerData.job) then return cached end
         actor.invalidate(src)
     end
 

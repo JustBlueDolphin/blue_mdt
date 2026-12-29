@@ -121,9 +121,12 @@
         <Select label="First held by" bind:value={locker} disabled={saving} placeholder="Me" options={lockers.map((l) => ({ value: l.id, label: l.department ? `${l.name} (${l.department.short})` : l.name }))} />
     {/if}
     <Select label="Visibility" bind:value={visibility} options={visibilityOptions} disabled={saving} />
+    {#if type === 'report'}
+        <p class="text-sm text-muted">Staff with access can read the draft as soon as you create it.</p>
+    {/if}
     {#if error}<p role="alert" class="text-sm text-danger">{error}</p>{/if}
     {#snippet footer()}
         <Button variant="subtle" disabled={saving} onclick={onclose}>Cancel</Button>
-        <Button disabled={saving || needsRole} onclick={create}>Create</Button>
+        <Button disabled={saving || needsRole} onclick={create}>{type === 'report' ? 'Create draft' : 'Create'}</Button>
     {/snippet}
 </Modal>
