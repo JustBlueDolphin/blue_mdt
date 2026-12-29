@@ -245,6 +245,6 @@ The custody table is append-only. The module only ever INSERTs into it, and the 
 - Reports cannot be duplicated or merged.
 - A case's reports are linked one at a time.
 - Evidence once released or destroyed takes no further custody steps.
-- The browser preview uses sample records. Check actual department sharing, categories, seals and roles in FiveM before rollout.
+- Check actual department sharing, categories, seals and roles in FiveM before rollout.
 
 Made with AI.

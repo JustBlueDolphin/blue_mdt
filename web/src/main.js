@@ -3,8 +3,6 @@ import App from './App.svelte'
 import './app.css'
 import './watch.css'
 
-// Only the development build can run with fictional data outside FiveM.
+// FiveM supplies the in-game NUI bridge. A plain page has no MDT session.
 const inGame = typeof window.GetParentResourceName === 'function'
-export default (inGame || import.meta.env.DEV)
-    ? mount(App, { target: document.getElementById('app') })
-    : null
+export default inGame ? mount(App, { target: document.getElementById('app') }) : null
