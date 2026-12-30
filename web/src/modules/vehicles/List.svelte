@@ -97,7 +97,7 @@
         {#if kind === 'bolo'}
             <label class="label flex items-center gap-2">Open only <Toggle checked={onlyOpen} onchange={(v) => onlyOpen = v} /></label>
         {/if}
-        <SearchInput bind:value={query} class="w-72" placeholder={stock ? 'Exact plate' : hints[kind]} onsearch={() => table?.reload(1)} />
+        <SearchInput bind:value={query} class="w-72" placeholder={stock && kind === 'vehicle' ? 'Exact plate' : hints[kind]} onsearch={() => table?.reload(1)} />
         {#if kind === 'vehicle' && can('vehicle.create')}
             <Button disabled={busy || !query.trim()} onclick={lookup}>Look up vehicle</Button>
         {:else if kind === 'weapon'}
@@ -115,14 +115,15 @@
     {:else}
         <DataTable bind:this={table} {columns} key={kind + ':' + onlyOpen + ':' + linkVersion} load={list}
             onrowclick={(row) => open(kind, { id: row.id })}
-            empty={unavailable ?? (stock ? 'Enter an exact plate and choose Look up vehicle to check its Qbox registration.' : 'No matching records.')}>
+            empty={unavailable ?? (stock && kind === 'vehicle' ? 'Enter an exact plate and choose Look up vehicle to check its Qbox registration.' : 'No matching records.')}>
             {#snippet cell(row, column)}
                 {#if column.key === 'title'}
                     <p class="text-[15px] font-semibold">{row.title}</p>
                     {#if kind === 'impound' || kind === 'bolo'}
                         <p class="sub">
                             {#if row.data.subjectType}<span>{row.data.subjectType === 'person' ? 'Person' : 'Vehicle'}</span>{/if}
-                            <span>{row.subject}</span>
+                            <span>{row.registration?.plate ?? row.subject}</span>
+                            {#if row.registration?.model}<span>{row.registration.model}</span>{/if}
                             {#if row.data.reason}<span>{row.data.reason}</span>{/if}
                         </p>
                     {/if}
@@ -137,7 +138,7 @@
 </div>
 
 {#if dialog === 'bolo'}
-    <NewBolo onclose={() => (dialog = null)} oncreated={() => table?.reload(1)} />
+    <NewBolo {stock} onclose={() => (dialog = null)} oncreated={() => table?.reload(1)} />
 {:else if dialog}
     <Modal title={dialog === 'locate' ? 'Locate a weapon' : 'Record weapon I hold'} onclose={() => busy || (dialog = null)}>
         <TextField label="Exact weapon serial" maxlength={62} bind:value={serial} disabled={busy || !!located} onenter={lookup} />

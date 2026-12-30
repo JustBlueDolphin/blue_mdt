@@ -10,6 +10,7 @@
     import { confirm, toast } from '$lib/ui.svelte.js'
     import { saveEditor } from '$lib/editorLifecycle.js'
     import Location from './Location.svelte'
+    import DispatchUpdates from './DispatchUpdates.svelte'
     import VehicleCheck from './VehicleCheck.svelte'
     import CourtLinks from '../courts/CourtLinks.svelte'
     import Backlinks from '$lib/components/Backlinks.svelte'
@@ -295,12 +296,14 @@
                         {#snippet actions()}
                             {#if canAddCar}<Button size="sm" variant="subtle" disabled={checkingCar} onclick={addCar}>{report.vehiclePlate ? 'Replace with car in front' : 'Add car in front'}</Button>{/if}
                         {/snippet}
-                        {#if report.callId}
+                        {#if report.callId && session.me?.dispatch?.reports !== false}
                             <button class="row" onclick={() => open('dispatch-call', { id: report.callId })}>
                                 <Icon name="radio" size={16} class="text-dim" />
                                 <span class="min-w-0 flex-1 truncate text-sm font-semibold">Call #{report.callId}</span>
                                 <span class="text-[13px] text-muted">{report.callCode}</span>
                             </button>
+                        {:else if report.callId}
+                            <p class="text-sm text-muted">Call #{report.callId} · {report.callCode}</p>
                         {/if}
                         {#if report.vehiclePlate}
                             <VehicleCheck plate={report.vehiclePlate} model={report.vehicleModel} vehicleId={report.vehicleRecord} withheld={report.vehicleWithheld} />
@@ -308,6 +311,9 @@
                             <p class="text-sm text-dim">No vehicle added. Stand behind it and press Add car in front.</p>
                         {/if}
                     </Card>
+                {/if}
+                {#if report.callId && session.me?.dispatch?.reports !== false}
+                    <DispatchUpdates id={report.id} tabKey={tab.key} draft={report.status === 'draft' && report.visibility === 'internal' && report.can.edit} />
                 {/if}
             </div>
 

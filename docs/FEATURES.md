@@ -56,8 +56,9 @@
 | Licences | Partial | View saved Qbox licence metadata. Grant and revoke configured keys. The [stock configuration](../modules/people/config.lua) permits ID, driver and weapon changes. A custom key also needs the consuming resources to recognise it. No in-app expiry or licence-type builder. |
 | Branding | Partial | Department name, short code, colour and logo settings. Default assets and styling can be edited in the supplied source. No separate global theme or per-job branding designer. |
 | Department guide | Included | [Browse 32 optional service profiles](DEPARTMENTS.md#profiles) for rank and certification suggestions. Choosing a template leaves existing employees and job assignments unchanged. |
-| Vehicles | Integration | Stock Qbox supports a read-only, single-plate search with `qbx_vehicles` for authorised registrars on a clean installation. The lookup checks the registered plate, vehicle properties and owner access. Full VIN files, stolen flags, registration history and VIN-based citizen links need a compatible VIN service. Additional vehicle holds, finance and security tools depend on their providers. |
-| Dispatch and Budget | Integration | Disabled in this distribution. Review dependencies and local routing before enabling either. The optional budget workflow uses `blue_city`. |
+| Vehicles | Integration | On clean Qbox, `qbx_vehicles` supports exact plate lookup and vehicle BOLOs. The registration stays read only. Full VIN files, stolen flags, history and VIN-based citizen links need a compatible VIN service. Vehicle holds, finance and security depend on their providers. |
+| Live dispatch | Integration | [Pair with blue_dispatch](DISPATCH.md) for the read-only CAD map, assignments, shared reports, call updates, optional MDT roles and alerts for vehicle BOLOs, owner arrest warrants and revoked driver licences. |
+| Built-in Dispatch and Budget | Optional | These separate modules start disabled. The budget module uses `blue_city`. Leave the built-in dispatch module off when pairing with `blue_dispatch`. |
 
 ## Forms, roles and access
 

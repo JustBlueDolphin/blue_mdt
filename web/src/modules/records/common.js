@@ -59,7 +59,9 @@ export function reportStatusOptions() {
 
 // Error codes this module adds; everything else falls back to errorText().
 const ERRORS = {
+    dispatch_disabled: 'Dispatch reports are turned off on this server.',
     dispatch_unavailable: 'Dispatch is unavailable. Try again when the board is back.',
+    shared_report_restricted: 'This call already has a report. Ask its owning department for access.',
     no_location: 'No street found. Enter the location by hand.',
     no_vehicle_ahead: 'No vehicle within 15 metres in front of you.',
     bad_title: 'Give it a title.',

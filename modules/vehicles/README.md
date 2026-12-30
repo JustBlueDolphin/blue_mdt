@@ -1,15 +1,23 @@
 # Vehicles and weapons - module C
 
+**Made with AI** for the stock Qbox and dispatch integration. Existing contributors retain their credits.
+
 Owns only `modules/vehicles/` and `web/src/modules/vehicles/`. Original implementation; no ps-mdt content used. Officer mutations use checked MDT transactions, revisions and audit; garage reconciliation uses the module-bound F1 system writer described below. All external exports are guarded by resource state and pcall.
 
 ## Lookups and field work
 
-On a clean Qbox setup, use **Look up vehicle** with a full registered plate. This read-only check requires `qbx_vehicles`, `vehicle.view`, `vehicle.create` and access to any registered owner. It checks that exactly one registration matches the stored vehicle properties. It creates no VIN record. A stopped VIN provider, an existing VIN registry or earlier MDT vehicle files prevent this fallback. The full VIN workflow below requires a compatible registry.
+On a clean Qbox setup, enter the full registered plate in **Vehicles** and choose **Look up vehicle**. The registration is read only. The check requires `qbx_vehicles`, `vehicle.view`, `vehicle.create` and access to any registered owner. It checks for a single registration matching the stored vehicle properties. A duplicate plate, including a difference only in case or surrounding spaces, prevents a match.
+
+- Select **New BOLO** on the registration, enter a title and choose **Create BOLO**. Alternatively, open **BOLOs → New BOLO**, choose **Vehicle**, enter the exact plate and select **Look up vehicle** before creating the alert. Choose **Person** to search for a citizen.
+- Open an alert from the registration or **BOLOs**. An editor can **Close BOLO** even if the registration later becomes unavailable. Reopening needs a readable subject. Creation requires `bolo.create` and changes require `bolo.edit`.
+- A stock BOLO stores `q:<player_vehicles.id>` as its subject. The MDT resolves the current plate when reading the alert. If a plate changes hands, the BOLO stays with the original vehicle. No VIN record or extra database table is created.
+
+Stock registration lookup requires `dispatchIntegration.stockVehicles` in [config/server.lua](../../config/server.lua) to be enabled. A stopped VIN provider, an existing VIN registry table or earlier MDT vehicle records prevent this fallback. A stock registration offers no VIN history or stolen status. The full VIN workflow below requires a compatible registry.
 
 Use **Look up vehicle** with a plate or VIN. Compare the displayed plate with the registration, then
 start a report or BOLO from the vehicle. The citizen profile also supports a BOLO with the person selected.
 
-**Open BOLOs** on the dashboard clears earlier searches and shows active alerts. With the VIN registry running, you can enter an exact current plate in **BOLOs** or global search to find alerts linked to a registration you may read. Turn off **Open only** to include closed alerts.
+**Open BOLOs** on the dashboard clears earlier searches and shows active alerts. You can enter an exact current plate in **BOLOs** or global search to find alerts linked to a stock or VIN registration you may read. Turn off **Open only** to include closed alerts.
 After a plate change, search Vehicles by the full current plate or VIN. The registration and its subject
 links use the current plate. A report keeps the plate recorded at the incident.
 An editor can close a vehicle BOLO when its VIN is scratched or the registry is unavailable. The alert keeps its original subject. The close action sends only the alert ID and returns confirmation.
@@ -76,11 +84,12 @@ Successful MDT seizure closes up to 50 matching editable BOLOs. Every other impo
 - **BOLOs close on any impound**: the module registers a garages `afterImpound` hook at load and again whenever blue_garages starts. The hook only starts a thread; the thread finds the car's open BOLOs (up to 50, any department) and closes each through the module's system writer after re-checking that garages holds the car, with `resolvedBy` = the MDT impound id or the garage operation id, a system revision, a `system:impound` audit and a push.
 - **blue_vin events**: `blue_vin:stolenChanged` (from `/vinstolen` and other scripts) sets an existing MDT vehicle record to `stolen`/`recovered`, and `blue_vin:scratched` to `scratched`, both through the system writer after re-reading blue_vin (a spoofed event changes nothing). Changes the MDT made itself (`via = 'blue_mdt'`) are left to its own callback. System revisions carry the status only, never the title (which holds the VIN). Records are never created from an event.
 
-## Dispatch and the vehicle page (25 December 2026)
+## Dispatch and the vehicle page
 
-- `exports.blue_mdt:ActiveBolos()` returns open BOLOs as `id, text, created` and `plate, model` or `name`. Restricted, sealed and protected ones are left out. An empty table means the query succeeded with no visible alerts. Handle `nil, 'integration_unavailable'` while the module or VIN service is unavailable and `nil, 'integration_failed'` on query failure.
-- `exports.blue_mdt:PlateFlags(plate)`: `{ owner?, flags }` with red `warrant` and amber `licence` rows. One indexed read per plate.
-- Both answer the server only. The caller decides who sees the result.
+- `exports.blue_mdt:ActiveBolos()` returns open BOLOs as `id, text, created` and `plate, model` or `name`. A VIN-free server can provide person BOLOs even without a vehicle provider. A clean Qbox installation with `qbx_vehicles` also provides vehicle BOLOs. Handle `nil, 'integration_unavailable'` during startup or while an installed VIN service is stopped, and `nil, 'integration_failed'` on feed query failure.
+- `exports.blue_mdt:PlateFlags(plate)` returns `{ owner?, flags }` for the automatic plate reader. A red `warrant` flag means an open, unexpired, unscoped warrant. An amber `licence` flag requires an explicit `false` or `0` in `metadata.licences.driver`. Missing licence information produces no warning. The People module must be active. An unavailable, ambiguous or protected match returns empty flags without owner details.
+- The server exports omit restricted, sealed and ACL-tagged records. They have no acting officer or departmental context. The caller controls who sees the results.
+- In `dispatchIntegration`, disable `bulletins` or `plateFlags` to clear the corresponding feed. Disabling `enabled` clears both. A disabled BOLO feed returns an empty table. Plate checks return `{ flags = {} }`.
 - `vehicle.get` also returns `ownedBy` (the department that a garage car is assigned to, so it never shows "Unregistered owner"), `smog` (band from blue_mechanic, only for registered cars) and `bolos` (open ones the viewer may read).
 
 ## Registrations and integrations
@@ -92,13 +101,13 @@ Callbacks (all prefixed `vehicles.`):
 - `{vehicle,bolo,impound,weapon}.get`: corresponding view, record policy rechecked after reads. Impound get may reconcile with the F1 system writer and therefore is not read-only.
 - `lookup`: vehicle.create and vehicle.view, explicit acquisition.
 - `stolen`, `recovered`: vehicle action and vehicle.edit on the record.
-- `bolo.save` checks creation or edit rights and subject view. `bolo.close` requires `bolo.edit` on a vehicle BOLO and changes only its status. `bolo.delete` requires `bolo.delete`.
+- `bolo.save` checks creation or edit rights and subject view. Stock vehicle requests supply the subject ID and the plate shown to the officer. The server checks both again before writing. `bolo.close` requires `bolo.edit` on a vehicle BOLO and changes only its status. `bolo.delete` requires `bolo.delete`.
 - `impound.options`: impound.view; `impound.create`: create + edit; `impound.release`: release + edit.
 - `impound.resolve`: vehicles.manage + record edit, validated reason/status.
 - `weapon.observe`: weapon.create, or weapon.edit on an existing record.
 - `weapon.locate`: weapons.locate, required reason, final permission recheck and people.view on the resulting holder.
 
-All read-only callbacks declare `read = true`; ingestion, audited locating and reconciliation callbacks are mutations. Document type: `bolo.notes` with bolo.view/edit. Dashboard provider: `bolos.open`. Push: `vehicles.changed` (type/id only); both page components subscribe and reload matching records. Lists/details are lazy routes in a Vehicles nav section at orders 600-603, after dashboard 10, roster 300 and officer 310 and outside Department 300-399. No exports. Command: `/mdtimpound`.
+All read-only callbacks declare `read = true`. Ingestion, audited locating and reconciliation callbacks are mutations. BOLO details use `bolo.notes` with `bolo.view` and `bolo.edit`. The dashboard reads `bolos.open`. Lists and detail pages use `vehicles.changed` to refresh records. Use `/mdtimpound` for impoundment.
 
 blue_vin: GetVinByPlate, GetRecord, GetHistory(public=false), IsStolen, GetEntityVin, GetVin (BOLO matching only, never shown), ReportStolen, MarkRecovered, events `blue_vin:stolenChanged` and `blue_vin:scratched`. blue_garages: GetImpoundLots, GetVehicleStatus, ImpoundVehicle, ReleaseImpound with the real officer source, GetImpound, SetPoliceHold, RegisterHook('afterImpound'). blue_vehiclekeys: GetVehicleSecurity. blue_dealerships: GetFinance. ox_inventory: GetInventoryItems. qbx_core: GetPlayersData. Existing trusted-resource settings already include blue_mdt; no integration configs were edited.
 

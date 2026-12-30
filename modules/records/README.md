@@ -16,6 +16,16 @@ plus audit entry per change. Restriction, sealing and tags use the core `records
 
 The report’s **owning department** sets the workflow, even when a colleague reads it through sharing. Status never changes public visibility. The existing record access list (ACL), sharing rules, category limits and seals apply at every stage.
 
+### Reports from Dispatch
+
+Open a call and choose **Start report**. Other officers with access can select **Open report** to work on the same incident. If a department has restricted that report, ask the department for access. The call never grants access on its own.
+
+The first author and visible responders appear under **People**. Reopening the linked report or refreshing its active tab adds newly attached, visible responders when you can edit an internal draft. The 40-person limit still applies. Previously attached responders stay on the report. Published, restricted and sealed reports keep their existing people.
+
+**Dispatch updates** shows the latest 100 entries, newest first, while you have both call and report access. Open calls refresh every ten seconds while the tab is active. Closed calls use the archived log. Updates remain in Dispatch and never replace or append to the narrative.
+
+Server administrators can turn off report links with `dispatchIntegration.reports`, disable the timeline with `syncUpdates`, or restore one report per author with `shareReports = false` in `config/server.lua`. With sharing enabled, calls that already have several reports reopen the oldest surviving report. All other reports keep their original numbers, access and history.
+
 ### Police reports
 
 A new police report is a **Draft**. Authorised staff can already find and read it. Editors with `reports.edit` can change either stage without approval.
@@ -137,7 +147,8 @@ Every callback takes and returns plain tables. Errors are codes, listed under th
 | `records.reports.list` | `reports.view` | `page, perPage, query, status, kind, mine, person, tag, reviewable`. Reviewable limits results to eligible non-police submissions. Up to four suspects per row. |
 | `records.reports.get` | `reports.view` | Report, owner workflow (`direct` for police), bookings, people, charges, readable evidence and cases, `penalCode`, `can = { edit, publish, draft, submit, approve, return, reopen, delete, tags }` |
 | `records.here` | `reports.view` | Returns the current street or `no_location` |
-| `records.reports.create` | `reports.create` | `title, kind, location, occurred, visibility, department?, subject?`. A person or vehicle subject requires edit and read access → `{ id }`. With `call` the server fills title, street, time, units and vehicle from dispatch; one report per call and author, asking again returns the same one |
+| `records.reports.create` | `reports.create` | `title, kind, location, occurred, visibility, department?, subject?`. A person or vehicle subject requires edit and read access → `{ id }`. With `call` the server fills title, street, time, units and vehicle from Dispatch and reuses the call’s report by default. |
+| `records.reports.dispatch` | `reports.view` | `id` identifies the report. Checks report and call access, adds visible responders to an eligible draft with edit rights and returns the linked updates. |
 | `records.dispatch.get` | `reports.view` | `id` → the call for the form. Only on duty, for calls of the officer's service or their own |
 | `records.nearby` | `reports.edit` | `id` of the report → `people` within 10 m and `officers` (the officer and whoever sits in the same car). Positions come from the server |
 | `records.reports.front` | `reports.edit` | Puts the plate of the car in front (15 m) on the report. Also needs `vehicle.view` |
@@ -216,7 +227,7 @@ None.
   - A charge is stored as its id plus a copy of code, title, class, fine, jail and points. Later penal code edits never change a filed report.
   - Removing a charge and adding it again replaces the copy with the current law. This counts as a change even when the code and count match, and the history shows the old and new values.
   - Without it, reports work and charges show "penal code unavailable".
-- **blue_dispatch**: `GetCall`, `OnDuty` and its unit table, read on the server (`dispatch.lua`). Without it, reports are written by hand.
+- **blue_dispatch** provides `GetCall`, `GetCallUpdates`, `OnDuty` and its assignment table. Without it, reports are written by hand.
 - **Street names**: only a game knows them, so the server sends the position to the officer's own game (`blue_mdt:records.street`, `client.lua`) and waits 1.5 seconds. Without an answer the coordinates stay. The name is a label, nothing is decided with it.
 - **Foundation upload helper** for case attachments and evidence photos.
 - **Foundation notify** for review results, protected by the `report.body` doc so a reader who loses access cannot open it.
@@ -237,6 +248,8 @@ Created by `sql/001.sql`:
 - evidence: `(updated_at, number)`, `(status, …)` and `(kind, …)`.
 
 `sql/003.sql` adds the dispatch call and the vehicle to reports, `sql/004.sql` the table `blue_mdt_report_templates`.
+
+`sql/005.sql` adds the participant list version and vehicle record link. `sql/006.sql` adds a nullable unique call key for new shared reports. Older rows remain unchanged.
 
 The names use reports, cases and evidence rather than `blue_mdt_records_*`, so they never read like the core `blue_mdt_records` envelope table. Rows on a page get their people, leads and counts from one batched query each, with no N+1 queries.
 

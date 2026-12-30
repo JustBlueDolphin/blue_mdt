@@ -136,6 +136,8 @@ function departments.change(fn, ...)
 end
 function departments.committed() unpublished = true end
 function departments.published() unpublished = false end
+-- Dispatch roster checks run synchronously. Defer the lookup until publication completes.
+function departments.available() return gate == nil and not unpublished end
 ---Waits while another coroutine is inside departments.change. Permission checks call it first.
 ---@return boolean open false while a committed change is unpublished (the change's own coroutine is always open)
 function departments.settled()

@@ -6,6 +6,10 @@ A FiveM tablet for police, medical services, courts, defence and public administ
 
 [Download blue_mdt.zip](https://github.com/JustBlueDolphin/blue_mdt/releases/latest/download/blue_mdt.zip) · [Server installation](docs/QUICKSTART.md) · [How to use the MDT](docs/USAGE.md) · [Feature coverage](docs/FEATURES.md) · [Departments](docs/DEPARTMENTS.md)
 
+## Connect Dispatch
+
+Pair this version with [blue_dispatch 2.1](https://github.com/JustBlueDolphin/blue_dispatch) for **Dispatch → Live dispatch**, shared incident reports, call updates and patrol radar alerts. Both resources can run independently. See the [pairing guide](docs/DISPATCH.md) for setup, role grants, stock Qbox plate checks and options for other resources.
+
 ## Install
 
 1. Back up the database and any existing MDT resource. Extract the release ZIP into your server's resources folder. Keep the resource folder named `blue_mdt` with `fxmanifest.lua` directly inside.
@@ -43,7 +47,7 @@ Open the top-left menu for pages or press **Ctrl+K** to search. Drag tabs to reo
 
 The stock package includes built assets, editable sources and a local copy of the shared UI kit. It ships with Budget and Dispatch disabled. The Blue-Box server keeps its own module choices. Changing department templates does not add jobs, change pay or assign staff. Review local record sharing before using the tablet for confidential RP material.
 
-People search can use the registered character phone number without a SIM provider. On a clean stock installation, `qbx_vehicles` supports a read-only registration check for a unique plate. Full VIN records, vehicle-linked reports and the vehicle list on citizen files require a compatible `blue_vin` resource. Specialist integrations such as Blue garage holds, loans, vehicle security and city budgets depend on their own resources. See [Feature coverage](docs/FEATURES.md) for the conditions and limits.
+People search can use the registered character phone number without a SIM provider. On clean stock Qbox, `qbx_vehicles` supports read-only registration checks and BOLOs tied to the registered vehicle. Full VIN records, vehicle-linked reports and the vehicle list on citizen files require a compatible `blue_vin` resource. Specialist integrations such as Blue garage holds, loans, vehicle security and city budgets depend on their own resources. See [Feature coverage](docs/FEATURES.md) for the conditions and limits.
 
 This is an independent resource. Qbox, ox_lib, oxmysql, the Blue UI kit, Svelte, Yjs, Tiptap, fonts and other dependencies belong to their respective contributors. The stock ZIP includes third-party notices.
 

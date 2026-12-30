@@ -80,11 +80,17 @@ CreateThread(function()
     departments.published()
     mdt.ready = true
     require('server.core.roleLifecycle').watch()
+    SetTimeout(1500, mdt.units.restoreDispatch)
     lib.print.info(('ready with modules: %s'):format(table.concat(mdt.modules, ', ')))
 end)
 
 ---Dispatch and other resources: blue_mdt:Alert(data) is handled by the dispatch module when installed.
 exports('IsReady', function() return mdt.ready end)
+exports('DispatchFeatures', function() return mdt.dispatchLink.features(mdt) end)
+exports('DispatchAccess', function(src) return mdt.dispatchLink.access(mdt, src) end)
+require('server.core.actor').onInvalidate(function(src)
+    if mdt.dispatchLink.enabled('permissions') then TriggerEvent('blue_mdt:dispatchAccessChanged', src) end
+end)
 
 ---@param src integer
 ---@param permission string

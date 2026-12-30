@@ -9,6 +9,7 @@ local docs = require 'server.core.docs'
 
 local mdt = {
     config = require 'config.server',
+    dispatchLink = require 'server.core.dispatchLink',
     shared = require 'config.shared',
 
     -- The one access check, and its list/SQL/public helpers.

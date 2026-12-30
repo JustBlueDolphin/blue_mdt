@@ -205,6 +205,7 @@ local function session(a)
             citizenid = a.citizenid, name = a.name, callsign = profile.callsign, photo = profile.photo,
             status = mdt.units.statusOf(a), superadmin = a.superadmin, primary = a.primary, departments = mine,
             personActions = personActions,
+            dispatch = mdt.dispatchLink.session(mdt),
             rank = mdt.units.rankName(a, a.primary), onduty = #a.departments > 0, jobOnDuty = a.onduty == true,
             job = a.job, grade = a.grade,
         },
@@ -443,7 +444,7 @@ mdt.callback('units.setStatus', { offDuty = true, custom = true, reason = 'Handl
     if not value then return nil, 'bad_request' end
     if value ~= 'offduty' and not mdt.units.onDuty(a, a.primary) then return nil, 'off_duty' end
 
-    mdt.units.setStatus(a, value)
+    if not mdt.units.setStatus(a, value) then return nil, 'off_duty' end
 
     return value
 end)

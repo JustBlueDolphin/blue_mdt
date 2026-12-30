@@ -1,5 +1,6 @@
 local mdt = require 'server.mdt'
 local policy = require 'modules.vehicles.policy'
+local stock = require 'modules.vehicles.stock'
 local v = mdt.validate
 local system = mdt.system()
 local kinds = { vehicle = true, bolo = true, impound = true, weapon = true }
@@ -42,24 +43,30 @@ mdt.permission('vehicles.manage', 'Reconcile impounds', 'Resolve uncertain garag
 
 local function ref(kind, id) return { type = kind, id = id } end
 
--- A stopped or failing VIN registry must never turn into a different source of
--- identity. Even if it was removed, its records may be scratched or protected.
-local function stockAvailable()
-    if GetResourceState('blue_vin') ~= 'missing' or GetResourceState('qbx_vehicles') ~= 'started' then return false end
-    local ok, clear = pcall(MySQL.scalar.await, [[SELECT
-        NOT EXISTS (SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'blue_vin_vehicles')
-        AND NOT EXISTS (SELECT 1 FROM blue_mdt_vehicles_entries WHERE kind = 'vehicle')
-        AND NOT EXISTS (SELECT 1 FROM blue_mdt_records WHERE record_type = 'vehicle')]])
-    return ok and (clear == 1 or clear == true)
+local function openBolos(a, subject)
+    if not mdt.can(a, 'bolo.view', nil, { silent = true }) then return {} end
+    local where, params = mdt.sqlFilter(a, 'bolo.view', 'bolo', 'r')
+    table.insert(params, 1, subject)
+    return mdt.filter(a, 'bolo.view', 'bolo', MySQL.query.await([[SELECT x.id, x.title FROM blue_mdt_vehicles_entries x
+        JOIN blue_mdt_records r ON r.record_type='bolo' AND r.record_id=x.id
+        WHERE x.kind='bolo' AND x.status='open' AND x.subject=? AND ]] .. where .. ' ORDER BY x.created_at DESC LIMIT 10', params) or {})
 end
 
-local function stockLookup(a, plate)
+local function stockLookup(a, plate, expected, includeBolos)
     if not mdt.can(a, 'vehicle.view') or not mdt.can(a, 'vehicle.create', nil, { silent = true }) then return nil, 'no_permission' end
-    if not stockAvailable() then return nil, 'integration_unavailable' end
+    if not stock.available() then return nil, 'integration_unavailable' end
     local id, err = external('qbx_vehicles', 'GetVehicleIdByPlate', plate)
-    if id == nil and not err then return nil, 'not_found' end
+    if id == nil and not err then
+        -- The Qbox plate export can miss leading spaces in legacy rows.
+        local ok, candidate = pcall(MySQL.scalar.await, stock.byPlate, { plate })
+        if not ok then return nil, 'integration_failed' end
+        if not candidate then return nil, 'not_found' end
+        id = candidate
+    end
     id = v.int(id, 1)
     if not id then return nil, 'integration_failed' end
+    local subject = 'q:' .. id
+    if expected and subject ~= expected then return nil, 'stale' end
     local car = external('qbx_vehicles', 'GetPlayerVehicle', id)
     if type(car) ~= 'table' or v.int(car.id, 1) ~= id then return nil, 'integration_failed' end
     local registered = type(car.props) == 'table' and car.props.plate or car.plate
@@ -67,18 +74,18 @@ local function stockLookup(a, plate)
     if policy.plate(registered) ~= plate or not model or (owner ~= nil and not v.citizenid(owner)) then
         return nil, 'integration_unavailable'
     end
-    -- Some legacy Qbox installations lack a unique plate index. Confirm a single,
-    -- unchanged match after both exports, without reading another owner's details.
-    local ok, exact = pcall(MySQL.scalar.await, [[SELECT COUNT(*) = 1 AND MAX(id) = ?
-        AND MAX(COALESCE(citizenid, '')) = ? AND MAX(vehicle) = ? FROM player_vehicles WHERE plate = ?]],
-        { id, owner or '', model, plate })
-    if not ok or (exact ~= 1 and exact ~= true) then return nil, 'integration_unavailable' end
+    -- The server rechecks the registration under the record lock on BOLO writes.
+    local bolos = includeBolos and openBolos(a, subject) or nil
+    local ok, exact = pcall(MySQL.scalar.await, [[SELECT ]] .. stock.unique .. [[ FROM player_vehicles pv
+        WHERE pv.id=? AND COALESCE(pv.citizenid, '')=? AND pv.vehicle=? AND UPPER(TRIM(pv.plate))=?]], { id, owner or '', model, plate })
+    if not ok or exact == nil then return nil, 'integration_unavailable' end
+    if exact ~= 1 and exact ~= true then return nil, 'ambiguous_plate' end
     if owner and (not mdt.loaded('people') or not mdt.can(a, 'people.view', ref('person', owner))) then return nil, 'restricted' end
     if not mdt.current(a) or not mdt.can(a, 'vehicle.view') or not mdt.can(a, 'vehicle.create', nil, { silent = true }) then
         return nil, 'no_permission'
     end
-    if GetResourceState('blue_vin') ~= 'missing' or GetResourceState('qbx_vehicles') ~= 'started' then return nil, 'integration_unavailable' end
-    return { stock = true, plate = plate, model = model, owner = owner }
+    if not stock.running() then return nil, 'integration_unavailable' end
+    return { stock = true, id = subject, plate = plate, model = model, owner = owner, bolos = bolos }
 end
 
 local function vinByPlate(plate)
@@ -142,6 +149,10 @@ end
 -- the registration and its current plate are visible. Other searches must
 -- still work when the optional registry is unavailable.
 local function boloByPlate(a, plate)
+    if stock.running() then
+        local registration = stockLookup(a, plate)
+        return registration and registration.id
+    end
     if GetResourceState('blue_vin') ~= 'started' or not mdt.can(a, 'vehicle.view', nil, { silent = true }) then return end
     local vin = vinByPlate(plate)
     if not vin then return end
@@ -168,9 +179,16 @@ local function registrationStatus(previous, record, vin, stolen)
     if previous == 'stolen' or previous == 'recovered' then return 'recovered' end
     return 'registered'
 end
--- A vehicle BOLO's subject is the VIN. Outages and scratches both hide it.
+-- A stock subject has no VIN. Show only its current, unambiguous registration.
 local function boloVin(item) return type(item.subject) == 'string' and item.subject:match('^v:(.+)$') or nil end
-local function redactBolo(item, known)
+local function redactBolo(a, item, known, registrations)
+    local id = stock.id(item.subject)
+    if id then
+        local car = (registrations or stock.read(a, { id }))[item.subject]
+        if car then item.registration = car; return false end
+        item.subjectHidden, item.subject = 'unavailable', 'Registration unavailable'
+        return true
+    end
     local vin = boloVin(item)
     if not vin then return false end
     local live = liveVin(vin, known)
@@ -197,7 +215,7 @@ local function announceBolo(id, subject, opened)
     end or nil })
 end
 
-local function save(a, item, creating, extra)
+local function save(a, item, creating, extra, check)
     local target, before
     if not creating then target = ref(item.kind, item.id); local current = row(item.id); before = current and current.status end
     -- Creation has no envelope yet; checked create builds and authorises its owning department.
@@ -208,8 +226,8 @@ local function save(a, item, creating, extra)
             or { item.kind, item.title, item.subject, item.status, json.encode(item.data), item.id } } }
     for _, stmt in ipairs(extra or {}) do statements[#statements + 1] = stmt end
     local ok, err
-    if creating then ok, err = mdt.records.create(a, item.kind, item.id, statements, { visibility = 'internal' })
-    else ok, err = mdt.records.update(a, item.kind, item.id, statements) end
+    if creating then ok, err = mdt.records.create(a, item.kind, item.id, statements, { visibility = 'internal', check = check })
+    else ok, err = mdt.records.update(a, item.kind, item.id, statements, { check = check }) end
     if not ok then return nil, err end
     revision(a, item, creating and 'created' or 'updated')
     if item.kind == 'bolo' and (creating and item.status == 'open' or not creating and item.status ~= before) then
@@ -284,7 +302,7 @@ local function list(a, kind, data, openOnly)
     local query = v.text(data.query or '', 64, true)
     if not query then return nil, 'bad_request' end
     if kind == 'vehicle' and GetResourceState('blue_vin') ~= 'started' then
-        if not stockAvailable() or not mdt.can(a, 'vehicle.create', nil, { silent = true }) then return nil, 'integration_unavailable' end
+        if not stock.available() or not mdt.can(a, 'vehicle.create', nil, { silent = true }) then return nil, 'integration_unavailable' end
         local result = v.pageResult({}, 0, page)
         result.stock = true
         return result
@@ -309,12 +327,15 @@ local function list(a, kind, data, openOnly)
     local values = { table.unpack(params) }; values[#values+1] = page.perPage; values[#values+1] = page.offset
     local rows = MySQL.query.await('SELECT x.* FROM blue_mdt_vehicles_entries x JOIN ' .. recordJoin(kind) .. ' r ON r.record_type=x.kind AND r.record_id=x.id WHERE ' .. where .. ' ORDER BY x.updated_at DESC, x.id LIMIT ? OFFSET ?', values) or {}
     rows = mdt.filter(a, kind .. '.view', kind, rows)
-    local vins = {}
+    local vins, stockIds = {}, {}
     for _, item in ipairs(rows) do
         local vin = kind == 'vehicle' and item.subject or kind == 'bolo' and boloVin(item)
         if type(vin) == 'string' then vins[#vins+1] = vin end
+        local id = kind == 'bolo' and stock.id(item.subject)
+        if id then stockIds[#stockIds + 1] = id end
     end
     local known = vinRecords(vins)
+    local registrations = stock.read(a, stockIds)
     local safe = {}
     for _, item in ipairs(rows) do
         item.data = v.json(item.payload, {}); item.payload = nil
@@ -327,14 +348,15 @@ local function list(a, kind, data, openOnly)
                 item.status = registrationStatus(item.status, live, item.subject)
                 visible = query == '' or item.title:lower():find(query:lower(), 1, true) ~= nil
             end
-        elseif kind == 'bolo' and redactBolo(item, known) then
+        elseif kind == 'bolo' and redactBolo(a, item, known, registrations) then
             -- Matched only through its hidden VIN: left out, so a search can't confirm that VIN has a BOLO.
             visible = query == '' or item.title:lower():find(query:lower(), 1, true) ~= nil
         end
         if visible and mdt.can(a, kind .. '.view', ref(kind, item.id)) then safe[#safe+1] = item end
     end
-    rows = safe
-    return v.pageResult(rows, total, page)
+    local result = v.pageResult(safe, total, page)
+    if kind == 'bolo' then result.stock = stock.running() end
+    return result
 end
 for kind in pairs(kinds) do
     mdt.record(kind, {
@@ -391,6 +413,12 @@ for kind in pairs(kinds) do
     mdt.callback('vehicles.' .. kind .. '.list', { perm = kind .. '.view', read = true }, function(a, data) return list(a, kind, data, data.open == true) end)
     mdt.callback('vehicles.' .. kind .. '.get', { perm = kind .. '.view', read = kind ~= 'impound' }, function(a, data)
         local id = data.id
+        if kind == 'vehicle' and stock.id(id) then
+            -- A Qbox row number alone never opens an owner lookup.
+            local plate = policy.plate(data.plate)
+            if not plate then return nil, 'bad_request' end
+            return stockLookup(a, plate, id, true)
+        end
         if kind == 'vehicle' and data.plate ~= nil then
             local plate = policy.plate(data.plate)
             if not plate then return nil, 'bad_request' end
@@ -416,14 +444,7 @@ for kind in pairs(kinds) do
                 local job = external('qbx_core', 'GetJob', garage.assignmentId)
                 item.data.ownedBy = job and job.label or garage.assignmentId
             end
-            item.bolos = {}
-            if mdt.can(a, 'bolo.view', nil, { silent = true }) then
-                local where, params = mdt.sqlFilter(a, 'bolo.view', 'bolo', 'r')
-                table.insert(params, 1, item.id)
-                item.bolos = mdt.filter(a, 'bolo.view', 'bolo', MySQL.query.await([[SELECT x.id, x.title FROM blue_mdt_vehicles_entries x
-                    JOIN blue_mdt_records r ON r.record_type='bolo' AND r.record_id=x.id
-                    WHERE x.kind='bolo' AND x.status='open' AND x.subject=? AND ]] .. where .. ' ORDER BY x.created_at DESC LIMIT 10', params) or {})
-            end
+            item.bolos = openBolos(a, item.id)
             -- A report's plate check never opens a loan, security details or history.
             if data.summary == true then
                 if not mdt.can(a, 'vehicle.view', ref('vehicle', item.id)) then return nil, 'restricted' end
@@ -461,7 +482,7 @@ for kind in pairs(kinds) do
             item.fees = live and { base = live.fee, storage = live.storage, days = live.days, total = live.total } or nil
             item.policeHold = live and live.policeHold or nil
         elseif kind == 'bolo' then
-            redactBolo(item)
+            redactBolo(a, item)
         end
         if not mdt.can(a, kind .. '.view', ref(kind, item.id)) then return nil, 'no_permission' end
         local envelope = mdt.records.envelope(kind, item.id)
@@ -483,7 +504,10 @@ mdt.callback('vehicles.lookup', { perm = 'vehicle.create' }, function(a, data)
     query = query:upper()
     local plate = policy.plate(query)
     if #query ~= 17 and not plate then return nil, 'bad_request' end
-    if plate and GetResourceState('blue_vin') == 'missing' then return stockLookup(a, plate) end
+    if data.stockOnly == true and not plate then return nil, 'bad_request' end
+    if plate and (data.stockOnly == true or GetResourceState('blue_vin') == 'missing') then
+        return stockLookup(a, plate, nil, data.stockOnly ~= true)
+    end
     local vin, problem = query, nil
     if plate then
         vin, problem = vinByPlate(plate)
@@ -536,12 +560,20 @@ mdt.callback('vehicles.bolo.save', { custom = true, reason = 'Create checks bolo
     if not target then return nil, 'bad_request' end
     local item, err
     if data.id then item, err = get(a, 'bolo', data.id, 'edit'); if not item then return nil, err end end
-    if not mdt.can(a, (subjectType == 'person' and 'people' or 'vehicle') .. '.view', ref(subjectType, target)) then return nil, 'no_permission' end
+    local check
+    if subjectType == 'vehicle' and stock.id(target) then
+        local plate = policy.plate(data.plate)
+        if not plate then return nil, 'bad_request' end
+        check = function(actor)
+            local registration, problem = stockLookup(actor, plate, target)
+            return registration ~= nil, problem
+        end
+    elseif not mdt.can(a, (subjectType == 'person' and 'people' or 'vehicle') .. '.view', ref(subjectType, target)) then return nil, 'no_permission' end
     local status = data.status or 'open'
     if status ~= 'open' and status ~= 'closed' then return nil, 'bad_request' end
     local id = item and item.id or newId()
     local details = item and item.data or {}; details.subjectType = subjectType
-    return save(a, { id = id, kind = 'bolo', title = title, subject = target, status = status, data = details }, item == nil)
+    return save(a, { id = id, kind = 'bolo', title = title, subject = target, status = status, data = details }, item == nil, nil, check)
 end)
 -- Editors can retire a vehicle alert even when its registration is withheld.
 -- Only status changes. Neither the reply nor its announcement carries the subject.
@@ -551,7 +583,7 @@ mdt.callback('vehicles.bolo.close', { perm = 'bolo.edit' }, function(a, data)
     return mdt.records.lock('bolo', id, function()
         local item, err = get(a, 'bolo', id, 'edit')
         if not item then return nil, err end
-        if not boloVin(item) then return nil, 'bad_request' end
+        if not boloVin(item) and not stock.id(item.subject) then return nil, 'bad_request' end
         if item.status == 'closed' then return true end
         local ok, problem = mdt.records.update(a, 'bolo', id, { {
             query = "UPDATE blue_mdt_vehicles_entries SET status='closed',updated_at=NOW() WHERE id=? AND kind='bolo'",

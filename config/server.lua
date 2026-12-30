@@ -1,6 +1,24 @@
 -- Stock Qbox release settings. Made with AI for blue_mdt.
 -- Server only. Grant blue_mdt.admin to trusted administrators in your ACE rules.
 return {
+    -- Optional links to blue_dispatch. A switch on either resource can disable a link.
+    dispatchIntegration = {
+        enabled = true,
+        liveBoard = true,
+        permissions = true, -- allows Dispatch to request MDT role checks when set to 'required'
+        shortcuts = true,
+        reports = true,
+        shareReports = true, -- one shared draft per incident instead of one per author
+        syncUpdates = true,
+        medical = true,
+        beds = true,
+        status = true,
+        callsigns = true,
+        bulletins = true,
+        plateFlags = true,
+        stockVehicles = true, -- Qbox registration fallback when blue_vin is absent
+    },
+
     superAdmin = {
         ace = 'blue_mdt.admin',
         citizenids = {},

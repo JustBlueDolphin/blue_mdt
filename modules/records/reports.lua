@@ -5,6 +5,7 @@ local common = require 'modules.records.common'
 
 local validate = mdt.validate
 local dispatch = require 'modules.records.dispatch'
+local serial = require 'server.core.serial'
 
 local KINDS <const> = { incident = true, arrest = true, traffic = true, use_of_force = true, investigation = true, other = true }
 local STATUSES <const> = { draft = true, published = true, submitted = true, approved = true, returned = true }
@@ -128,6 +129,74 @@ local function peopleKeys(list)
     table.sort(out)
     return out
 end
+
+-- Add responders only to the shared internal draft. Keep former responders,
+-- manually entered roles, charges and the author's narrative intact.
+local function syncResponders(a, id, call)
+    if not dispatch.shared or #call.units == 0 then return end
+    return mdt.records.lock('report', id, function()
+        local env = mdt.records.envelope('report', id)
+        if not env or env.visibility ~= 'internal' or mdt.access.guarded(env)
+            or not mdt.can(a, 'reports.edit', env, { silent = true }) then return end
+        local row = load(id)
+        if not row or row.callId ~= call.id or row.status ~= 'draft' then return end
+        local people, seen, statements, added = peopleOf(id), {}, {}, {}
+        for _, person in ipairs(people) do
+            if person.role == 'officer' then seen[person.citizenid] = true end
+        end
+        local before = peopleKeys(people)
+        for _, officer in ipairs(call.units) do
+            if #people >= MAX_PEOPLE then break end
+            if not seen[officer.id] then
+                seen[officer.id], added[officer.id] = true, true
+                people[#people + 1] = { citizenid = officer.id, role = 'officer' }
+                statements[#statements + 1] = {
+                    query = "INSERT INTO blue_mdt_reports_people (report_id, citizenid, role, sort) VALUES (?, ?, 'officer', ?)",
+                    values = { id, officer.id, #people },
+                }
+            end
+        end
+        if #statements == 0 or dispatch.first(call.id) ~= id then return end
+        statements[#statements + 1] = bumpLists(id)
+        local saved = saveContent(a, id, statements, function(live)
+            local latest, why = dispatch.read(live, call.id, true)
+            if not latest then return false, why end
+            local current = mdt.records.envelope('report', id)
+            if not current or mdt.access.guarded(current) or not mdt.can(live, 'reports.view', current) then
+                return false, 'restricted'
+            end
+            local visible = {}
+            for _, officer in ipairs(latest.units) do visible[officer.id] = true end
+            for cid in pairs(added) do
+                if not visible[cid] then return false, 'stale' end
+            end
+            return true
+        end)
+        if not saved then return end
+        common.history(a, 'report', id, 'reports.edit', { people = before }, { people = peopleKeys(people) }, 'Dispatch responders added')
+        common.changed('report', id, 'reports.view')
+        return true
+    end)
+end
+
+-- The report identifies the call. The client cannot ask for a different call's
+-- timeline or supply responders. A refresh can append officers, so it is a write.
+mdt.callback('records.reports.dispatch', { perm = 'reports.view' }, function(a, data)
+    if not dispatch.allowed('reports') or not (dispatch.shared or dispatch.allowed('syncUpdates')) then return nil, 'dispatch_disabled' end
+    local id = validate.id(data.id)
+    if not id then return nil, 'bad_request' end
+    if not mdt.can(a, 'reports.view', target(id)) then return nil, 'restricted' end
+    local row = load(id)
+    if not row or not row.callId then return nil, 'not_found' end
+    local call, err = dispatch.read(a, row.callId, true)
+    if not call then return nil, err end
+    if row.status == 'draft' then syncResponders(a, id, call) end
+    if not dispatch.allowed('syncUpdates') then return { disabled = true, closed = call.closed } end
+    local result, why = dispatch.updates(a, call.id)
+    if not result then return nil, why end
+    if not mdt.current(a) or not mdt.can(a, 'reports.view', target(id)) then return nil, 'restricted' end
+    return result
+end)
 
 -- Only the VIN provider can identify a registration. Never substitute a plate
 -- search or a client-supplied vehicle when the provider is missing.
@@ -264,13 +333,23 @@ mdt.callback('records.reports.get', { read = true, perm = 'reports.view' }, func
     return row
 end)
 
-mdt.callback('records.reports.create', { perm = 'reports.create' }, function(a, data)
+local function reuseReport(a, callId)
+    local existing, err = dispatch.existing(a, callId)
+    if not existing then return nil, err end
+    local latest, why = dispatch.read(a, callId, true)
+    if not latest then return nil, why end
+    syncResponders(a, existing.id, latest)
+    if not mdt.current(a) or not mdt.can(a, 'reports.view', target(existing.id)) then return nil, 'restricted' end
+    return existing
+end
+
+local function createReport(a, data)
     local origin
     if data.call ~= nil then
         local err
         origin, err = dispatch.named(a, data.call)
         if not origin then return nil, err end
-        local existing, why = dispatch.existing(a, origin.id)
+        local existing, why = reuseReport(a, origin.id)
         if existing or why then return existing, why end
         data = { title = origin.title, location = origin.location, occurred = origin.occurred }
     end
@@ -316,10 +395,11 @@ mdt.callback('records.reports.create', { perm = 'reports.create' }, function(a, 
     end
     local statements = {
         { query = [[INSERT INTO blue_mdt_reports (id, title, kind, location, occurred_at, author, author_name,
-            dispatch_id, dispatch_code, vehicle_plate, vehicle_model, vehicle_record)
-            VALUES (?, ?, ?, NULLIF(?, ''), FROM_UNIXTIME(NULLIF(?, 0)), ?, ?, NULLIF(?,0), NULLIF(?,''), NULLIF(?,''), NULLIF(?,''), NULLIF(?,''))]],
+            dispatch_id, dispatch_code, vehicle_plate, vehicle_model, vehicle_record, shared_dispatch_id)
+            VALUES (?, ?, ?, NULLIF(?, ''), FROM_UNIXTIME(NULLIF(?, 0)), ?, ?, NULLIF(?,0), NULLIF(?,''), NULLIF(?,''), NULLIF(?,''), NULLIF(?,''), NULLIF(?,0))]],
             values = { id, title, kind, location, occurred, a.citizenid, a.name or '', sourceCall.id or 0,
-                sourceCall.code or '', sourceCall.plate or '', sourceCall.model or '', subject and subject.type == 'vehicle' and subject.id or '' } },
+                sourceCall.code or '', sourceCall.plate or '', sourceCall.model or '', subject and subject.type == 'vehicle' and subject.id or '',
+                dispatch.shared and sourceCall.id or 0 } },
         { query = "INSERT INTO blue_mdt_reports_people (report_id, citizenid, role, sort) VALUES (?, ?, 'officer', 0)", values = { id, a.citizenid } },
     }
     if role then
@@ -354,7 +434,7 @@ mdt.callback('records.reports.create', { perm = 'reports.create' }, function(a, 
         end or nil,
     })
     if not ok and origin then
-        local existing, why = dispatch.existing(a, origin.id)
+        local existing, why = reuseReport(a, origin.id)
         if existing or why then return existing, why end
     end
     if not ok then return nil, err end
@@ -363,6 +443,15 @@ mdt.callback('records.reports.create', { perm = 'reports.create' }, function(a, 
     mdt.revisions.save(a, 'report', id, snapshot, { summary = 'Created', force = true })
     common.changed('report', id, 'reports.view')
     return { id = id }
+end
+
+mdt.callback('records.reports.create', { perm = 'reports.create' }, function(a, data)
+    if data.call == nil then return createReport(a, data) end
+    local id = validate.int(data.call, 1, 2147483647)
+    if not id then return nil, 'bad_request' end
+    -- Serialize this call across authors before taking any report lock. The
+    -- nullable unique key also protects simultaneous database transactions.
+    return serial('records:dispatch:' .. id, createReport, a, data)
 end)
 
 mdt.callback('records.reports.update', { perm = 'reports.edit' }, function(a, data)

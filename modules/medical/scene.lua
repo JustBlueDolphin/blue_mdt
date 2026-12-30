@@ -73,10 +73,10 @@ end
 
 function scene.call(a, raw)
     local id = v.int(raw, 1, 4294967295)
-    if not id or GetResourceState('blue_dispatch') ~= 'started' then return end
-    local ok, c = pcall(function() return exports.blue_dispatch:GetCall(id) end)
+    if not id or not mdt.dispatchLink.allows('medical') then return end
+    local ok, c, service = pcall(mdt.dispatchLink.call, a, id, 'medical')
     if not ok or type(c) ~= 'table' or tonumber(c.id) ~= id then return end
-    local service = dispatchService(a)
+    service = service or dispatchService(a)
     local visible = service == 'ems' and (c.service == 'ems' or (c.shared == true and c.service == 'police'))
     if service == 'hospital' then visible = c.service == 'hospital' or type(c.handover) == 'table' end
     if not visible and not a.superadmin then return end
@@ -85,7 +85,7 @@ function scene.call(a, raw)
 end
 
 function scene.beds()
-    if GetResourceState('blue_dispatch') ~= 'started' then return end
+    if not mdt.dispatchLink.allows('beds') then return end
     local ok, list = pcall(function() return exports.blue_dispatch:GetBedBoard() end)
     if ok and type(list) == 'table' then return list end
 end

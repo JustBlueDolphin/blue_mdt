@@ -49,7 +49,9 @@ A report can have several suspects. Check each person’s name and receipt befor
 
 Use **Search** for an incident number or plate. The report keeps the registration recorded at the scene, even if a vehicle changes plates later. Selecting a tag opens its details. **View tagged reports** applies that tag to the accessible report list. Choose **Any tag** to clear it. Use **Manage tag** to edit the definition if authorised.
 
-On stock Qbox, **Vehicles** supports a read-only lookup of an unambiguous registered plate when the stock vehicle service is available and there is no Blue VIN registry or prior VIN data. Check the owner and model match before relying on it. A stopped VIN service, a protected identity or conflicting registrations may prevent a result. The [coverage table](FEATURES.md) explains which vehicle tools need integrations.
+On clean Qbox, open **Vehicles**, look up the full plate and verify the registered owner and model. Select **New BOLO** to issue an alert for that registration. The registration itself stays read only. A stopped VIN service, previous VIN data, a protected identity or conflicting registrations may prevent a stock result. See the [vehicle guide](../modules/vehicles/README.md).
+
+With [Dispatch connected](DISPATCH.md), open **Dispatch → Live dispatch**. Choose a call, then **Call details** and **Start report** or **Open report**. Other authorised responders can open the same draft. Read **Dispatch updates** for the original call log. Write your findings in the narrative. EMS and hospital staff can choose **Medical** on eligible calls.
 
 ## Roster, personnel and specialists
 

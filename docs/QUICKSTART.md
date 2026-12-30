@@ -78,7 +78,7 @@ The tablet can rename existing police grades and change the amount Qbox pays eac
 ### Upgrade and check access
 
 Back up the database and replace the complete resource while it is stopped. Keep your own configuration.
-Version 0.4.2 updates the in-game tablet. It requires no database changes when upgrading from 0.4.1.
+Version 0.5.0 automatically adds a nullable unique key to the reports table in migration 006. Existing records stay intact. Keep the new `cad` entry and merge your settings into the shipped config files. Review [Dispatch switches and role grants](DISPATCH.md) before enabling shared permissions. Restore the resource and database together if you roll back.
 
 When upgrading from before 0.4.1, the first start adds revision tracking to reports and bills and a registration link to reports. Update the tablet
 and Lua files together. An older tablet cannot send the required revisions.

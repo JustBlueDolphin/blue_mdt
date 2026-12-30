@@ -15,6 +15,7 @@ return {
     'records',
     'medical',
     'vehicles',
+    'cad',       -- Live board and role grants for the separate blue_dispatch resource.
     -- 'dispatch',  -- Optional built-in dispatch.
     'announce',
     'applications',

@@ -25,7 +25,13 @@
                 <h1>{incident.title}</h1>
                 <div class="facts"><span>{dateTime(incident.occurred)}</span><span>{incident.location}</span></div>
             </div>
-            {#if can('reports.create')}<Button onclick={() => open('report-new', { call: incident.id })}>Open report</Button>{/if}
+            {#if incident.reportId}
+                <Button onclick={() => open('report', { id: incident.reportId })}>Open report</Button>
+            {:else if incident.reportRestricted}
+                <p class="max-w-xs text-sm text-muted">Ask the owning department for access to this call’s report.</p>
+            {:else if can('reports.create')}
+                <Button onclick={() => open('report-new', { call: incident.id })}>Start report</Button>
+            {/if}
         </header>
         <div class="cols">
             <div>

@@ -64,19 +64,19 @@
         try {
             // Once a plate resolves, refresh this VIN. A reassigned plate must not switch an open form to another car.
             const knownId = refresh === true ? id : tab.params?.id
-            const plate = kind === 'vehicle' && !knownId && tab.params?.plate
-            const lookup = plate && can('vehicle.create') && typeof plate === 'string' && /^[a-z0-9 ]{1,8}$/i.test(plate.trim())
+            const plate = kind === 'vehicle' && (!knownId || String(knownId).startsWith('q:')) && tab.params?.plate
+            const lookup = !knownId && plate && can('vehicle.create') && typeof plate === 'string' && /^[a-z0-9 ]{1,8}$/i.test(plate.trim())
                 ? await call('vehicles.lookup', { query: plate }) : null
             if (current !== request) return
-            if (lookup?.stock) {
-                record = lookup
-                error = dialog = null
-                setTitle(tab.key, lookup.plate, 'Qbox registration')
-                return
-            }
-            const result = lookup?.scratched ? { status: 'scratched', title: 'Scratched VIN', data: {} }
+            const result = lookup?.stock ? lookup : lookup?.scratched ? { status: 'scratched', title: 'Scratched VIN', data: {} }
                 : await call(`vehicles.${kind}.get`, { id: lookup?.id ?? knownId, plate: lookup?.id ? undefined : plate || undefined, page: historyPage, perPage: 25 })
             if (current !== request) return
+            if (result.stock) {
+                record = result
+                error = dialog = null
+                setTitle(tab.key, result.plate, 'Qbox registration')
+                return
+            }
             if (record && (record.id !== result.id || result.status === 'scratched')) {
                 dialog = null
                 displayed = holdReason = resolutionReason = ''
@@ -115,7 +115,7 @@
         integration_failed: 'The garage did not confirm the change. Check the vehicle at the lot before retrying.',
         integration_unavailable: 'The garage service is offline. Try again when it is available.',
     }
-    const bolo = (next) => action('bolo.save', { title, subjectType: record.data.subjectType, subject: record.subject, status: next })
+    const bolo = (next) => action('bolo.save', { title, subjectType: record.data.subjectType, subject: record.subject, plate: record.registration?.plate, status: next })
     async function action(name, payload = {}) {
         if (busy || !record) return
         const target = id, generation = session.generation
@@ -131,7 +131,7 @@
             else await load(true)
         } catch (err) {
             const garage = name.startsWith('impound.')
-            toastError(garage ? GARAGE_ERRORS[err?.code] ?? err : err)
+            toastError(garage ? GARAGE_ERRORS[err?.code] ?? err : record?.registration ? lookupMessage(err.code) ?? err : err)
             if (name === 'impound.release' && generation === session.generation && target === id) await load(true)
         } finally { busy = false }
     }
@@ -226,7 +226,11 @@
                             {#if record.subjectHidden === 'scratched'}<p class="text-sm text-danger">Scratched VIN. Identity withheld.</p>
                             {:else if record.subjectHidden}<p class="text-sm text-muted">Registration unavailable. <button class="underline" onclick={load}>Retry lookup</button></p>
                             {:else}
-                                <div><RefChip type={record.data.subjectType} id={record.subject} /></div>
+                                {#if record.registration}
+                                    <button class="text-left hover:underline" onclick={() => open('vehicle', { id: record.subject, plate: record.registration.plate })}>{record.registration.plate} · {record.registration.model}</button>
+                                {:else}
+                                    <div><RefChip type={record.data.subjectType} id={record.subject} /></div>
+                                {/if}
                                 {#if record.can?.edit}
                                     <TextField label="BOLO title" maxlength={160} bind:value={title} disabled={busy} />
                                     <div><Button size="sm" variant="subtle" disabled={busy || !title.trim() || title === record.title} onclick={() => bolo(record.status)}>Save title</Button></div>

@@ -2,6 +2,7 @@
 -- player's state bags `mdtStatus` and `mdtCallsign` (replicated, so other resources can read them).
 -- Changes are pushed to open MDTs as 'units.changed', at most twice a second.
 local sharedConfig = require 'config.shared'
+local link = require 'server.core.dispatchLink'
 local actor = require 'server.core.actor'
 local api = require 'server.core.api'
 local departments = require 'server.core.departments'
@@ -61,7 +62,7 @@ function units.saveProfile(citizenid, fields, check)
         require('server.core.members').forget(citizenid)
 
         local src = actor.sourceOf(citizenid)
-        if src then Player(src).state:set('mdtCallsign', p.callsign, true) end
+        if src then Player(src).state:set('mdtCallsign', link.enabled('callsigns') and p.callsign or nil, true) end
         -- Self-service is available even without units.view. Send only a refresh signal.
         if src and fields.photo ~= nil and api.isOpen(src) == 'mdt' then
             api.push(src, 'officer.photoChanged', {})
@@ -214,7 +215,7 @@ end
 function units.setStatus(a, value)
     if not STATUSES[value] then return false end
     if not units.onDuty(a, a.primary) then return value == 'offduty' end
-    if GetResourceState('blue_dispatch') == 'started' then
+    if link.allows('status') then
         local dept = departments.get(a.primary)
         -- A medic can be busy without transporting a patient.
         local mapped = value == 'offduty' and 'out' or value
@@ -228,7 +229,7 @@ end
 -- Player bags are writable by their owner. The bag signals a refresh only.
 -- Resolve the server's authoritative status, including after either script restarts.
 local function refreshDispatch(src)
-    if GetResourceState('blue_dispatch') ~= 'started' then return end
+    if not link.allows('status') then return end
     local ok, list = pcall(function() return exports.blue_dispatch:OnDuty() end)
     if not ok or type(list) ~= 'table' then return end
     for _, unit in ipairs(list) do
@@ -242,6 +243,19 @@ local function refreshDispatch(src)
     end
 end
 
+-- A resource restart does not replay PlayerLoaded for officers already on duty.
+function units.restoreDispatch()
+    if link.enabled('callsigns') then
+        for _, unit in ipairs(units.list()) do
+            local current = actor.get(unit.source, true)
+            if current and current.citizenid == unit.citizenid then
+                Player(unit.source).state:set('mdtCallsign', unit.callsign, true)
+            end
+        end
+    end
+    refreshDispatch()
+end
+
 if AddStateBagChangeHandler then
     local queued = false
     AddStateBagChangeHandler('dispatchStatus', nil, function(bag)
@@ -250,7 +264,7 @@ if AddStateBagChangeHandler then
         SetTimeout(100, function() queued = false; refreshDispatch() end)
     end)
     AddEventHandler('onServerResourceStart', function(resource)
-        if resource == 'blue_dispatch' or resource == GetCurrentResourceName() then
+        if resource == 'blue_dispatch' then
             SetTimeout(1500, function() refreshDispatch() end)
         end
     end)
@@ -292,7 +306,7 @@ actor.onInvalidate(function(src)
                 status[a.citizenid] = nil
             end
 
-            Player(src).state:set('mdtCallsign', units.profile(a.citizenid).callsign, true)
+            Player(src).state:set('mdtCallsign', link.enabled('callsigns') and units.profile(a.citizenid).callsign or nil, true)
         end
 
         units.changed(a and a.citizenid)

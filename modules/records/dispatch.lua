@@ -2,7 +2,14 @@
 local mdt = require 'server.mdt'
 local common = require 'modules.records.common'
 local v = mdt.validate
-local dispatch = {}
+local config = require('config.server').dispatchIntegration or {}
+local dispatch = { shared = config.shareReports ~= false }
+
+-- Dispatch can restart with different settings while the MDT is still open.
+function dispatch.allowed(name)
+    return config.enabled ~= false and config[name] ~= false
+        and (not mdt.dispatchLink or mdt.dispatchLink.allows(name))
+end
 
 local function visible(a, call)
     for _, cid in ipairs(call.units or {}) do
@@ -29,13 +36,14 @@ local function visible(a, call)
 end
 
 function dispatch.read(a, value, includeSelf)
+    if not dispatch.allowed('reports') then return nil, 'dispatch_disabled' end
     local id = v.int(value, 1, 2147483647)
     if not id then return nil, 'bad_request' end
     if not a.onduty or not mdt.can(a, 'reports.view') then return nil, 'no_permission' end
     if GetResourceState('blue_dispatch') ~= 'started' then return nil, 'dispatch_unavailable' end
-    local ok, call = pcall(function() return exports.blue_dispatch:GetCall(id) end)
+    local ok, call, service = pcall(mdt.dispatchLink.call, a, id, 'reports')
     if not ok then return nil, 'dispatch_unavailable' end
-    if type(call) ~= 'table' or tonumber(call.id) ~= id or not visible(a, call) then return nil, 'restricted' end
+    if type(call) ~= 'table' or tonumber(call.id) ~= id or (not service and not visible(a, call)) then return nil, 'restricted' end
     local x, y = tonumber(call.x), tonumber(call.y)
     local when, code = common.time(call.created), v.text(call.code, 16)
     if not x or not y or not (math.abs(x) < 100000 and math.abs(y) < 100000) or not when or not code then
@@ -54,12 +62,13 @@ function dispatch.read(a, value, includeSelf)
         end
         units = mdt.filter(a, 'officers.view', 'officer', units)
     end
-    if not mdt.can(a, 'reports.view') then return nil, 'no_permission' end
+    if not mdt.current(a) or not mdt.can(a, 'reports.view') then return nil, 'no_permission' end
     local car = type(call.vehicle) == 'table' and call.vehicle or {}
     return {
         id = id, code = code, title = ('Call #%d · %s · %s'):format(id, code, v.text(call.title, 90) or 'Incident'),
         location = ('Dispatch GPS %.1f, %.1f'):format(x, y), at = { x = x, y = y, z = tonumber(call.z) or 0.0 },
         occurred = when, units = units, plate = v.text(car.plate, 12), model = v.text(car.model, 64),
+        closed = call.status == 'closed',
     }
 end
 
@@ -74,17 +83,53 @@ function dispatch.named(a, value, includeSelf)
     return call
 end
 
--- Reopening a tab or retrying a lost reply returns the same officer's existing
--- report. The unique index also covers simultaneous requests and restarts.
+-- Earlier versions allowed one report per author. Use the oldest surviving
+-- report for the call without merging or deleting any older records.
+function dispatch.first(id)
+    return MySQL.scalar.await('SELECT id FROM blue_mdt_reports WHERE dispatch_id=? ORDER BY number LIMIT 1', { id })
+end
+
 function dispatch.existing(a, id)
-    local report = MySQL.scalar.await('SELECT id FROM blue_mdt_reports WHERE dispatch_id=? AND author=?', { id, a.citizenid })
+    local report
+    if dispatch.shared then
+        report = dispatch.first(id)
+    else
+        report = MySQL.scalar.await('SELECT id FROM blue_mdt_reports WHERE dispatch_id=? AND author=?', { id, a.citizenid })
+    end
     if not report then return end
-    if not mdt.can(a, 'reports.view', { type = 'report', id = report }) then return nil, 'restricted' end
+    if not mdt.can(a, 'reports.view', { type = 'report', id = report }) then
+        return nil, dispatch.shared and 'shared_report_restricted' or 'restricted'
+    end
     return { id = report }
 end
 
+-- Updates belong to Dispatch. Never copy them into the narrative, local history
+-- or another reader's session. The board applies its own viewer checks as well.
+function dispatch.updates(a, id)
+    local ok, rows, state = pcall(function() return exports.blue_dispatch:GetCallUpdates(a.source, id) end)
+    if ok and not rows and (state == 'restricted' or state == 'no_permission') then return nil, state end
+    if not ok or type(rows) ~= 'table' then return nil, 'dispatch_unavailable' end
+    local updates = {}
+    for i = math.max(1, #rows - 99), #rows do
+        local row = rows[i]
+        if type(row) == 'table' then
+            local at, text = v.int(row.at, 1), v.text(row.text, 2000)
+            if at and text then
+                updates[#updates + 1] = { at = at, text = text, by = v.text(row.by, 100), kind = v.text(row.kind, 40) }
+            end
+        end
+    end
+    if type(state) ~= 'table' then state = {} end
+    return { updates = updates, total = v.int(state.total, #updates) or #updates, closed = state.status == 'closed' }
+end
+
 mdt.callback('records.dispatch.get', { perm = 'reports.view', read = true }, function(a, data)
-    return dispatch.named(a, data.id, true)
+    local call, err = dispatch.named(a, data.id, true)
+    if not call then return nil, err end
+    local existing, why = dispatch.existing(a, call.id)
+    if existing then call.reportId = existing.id end
+    if why == 'shared_report_restricted' then call.reportRestricted = true end
+    return call
 end)
 
 -- References store only a number. Lookup checks service or assignment before
@@ -99,7 +144,7 @@ mdt.record('dispatch_call', {
     end,
     envelopes = function(ids)
         local out, numbers = {}, {}
-        if GetResourceState('blue_dispatch') ~= 'started' then return out end
+        if not dispatch.allowed('reports') or GetResourceState('blue_dispatch') ~= 'started' then return out end
         for _, id in ipairs(ids) do
             local number = v.int(id, 1, 2147483647)
             if number then numbers[#numbers + 1] = number end
