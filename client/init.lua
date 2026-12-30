@@ -1,6 +1,7 @@
 if not lib.checkDependency('ox_lib', '3.30.0', true) then return end
 
 local config = require 'config.shared'
+local addKeybind = require 'client.keybinds'
 local nui = require 'client.nui'
 local tablet = require 'client.tablet'
 
@@ -34,7 +35,7 @@ end
 
 AddEventHandler('blue_mdt:client:closed', tablet.stop)
 
-lib.addKeybind({
+addKeybind({
     name = 'blue_mdt_open',
     description = 'Open MDT',
     defaultKey = config.keybind,

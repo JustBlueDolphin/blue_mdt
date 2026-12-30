@@ -6,9 +6,13 @@ A FiveM tablet for police, medical services, courts, defence and public administ
 
 [Download blue_mdt.zip](https://github.com/JustBlueDolphin/blue_mdt/releases/latest/download/blue_mdt.zip) · [Server installation](docs/QUICKSTART.md) · [How to use the MDT](docs/USAGE.md) · [Feature coverage](docs/FEATURES.md) · [Departments](docs/DEPARTMENTS.md)
 
-## Live dispatch and shared reports in v0.5.0
+## Key bindings in v0.5.1
 
-The MDT runs entirely in FiveM and works on its own. Pair it with [blue_dispatch v2.1.0](https://github.com/JustBlueDolphin/blue_dispatch/releases/tag/v2.1.0) to follow an incident from the first call to the finished report.
+Press **F11** or use `/mdt` while on duty. The MDT now registers only its own controls and leaves FiveM’s key mapping function intact. Start the optional `blue_keybinds` resource first to group the controls. If it’s unavailable, ox_lib handles registration. Existing key assignments keep their command names.
+
+## Live dispatch and shared reports
+
+The MDT runs entirely in FiveM and works on its own. Pair it with [blue_dispatch v2.1.1](https://github.com/JustBlueDolphin/blue_dispatch/releases/tag/v2.1.1) to follow an incident from the first call to the finished report.
 
 | On duty | What to do |
 | --- | --- |
@@ -17,7 +21,7 @@ The MDT runs entirely in FiveM and works on its own. Pair it with [blue_dispatch
 | Read comments and updates | **Dispatch updates** shows the latest 100 log entries alongside the report. Open calls refresh every ten seconds while the report is active. The officer's narrative stays separate. |
 | Issue a vehicle BOLO | Look up the exact plate in **Vehicles** and choose **New BOLO**. On clean Qbox with `qbx_vehicles`, the alert follows the registration ID through plate changes. |
 
-**Radar is included in Dispatch.** Its plate reader can flag vehicle BOLOs, active arrest warrants and missing driver licences for registered owners on stock Qbox. Confirm who is driving separately. Use `[` to toggle scanning and `]` to hold or release both readings. See [radar setup and controls](https://github.com/JustBlueDolphin/blue_dispatch/blob/v2.1.0/docs/PAIRING.md#speed-radar-and-plates).
+**Radar is included in Dispatch.** Its plate reader can flag vehicle BOLOs, active arrest warrants and missing driver licences for registered owners on stock Qbox. Confirm who is driving separately. Use `[` to toggle scanning and `]` to hold or release both readings. Choose **Front** or **Rear** and **Run this plate** for the registered make and model. See [radar setup and controls](https://github.com/JustBlueDolphin/blue_dispatch/blob/v2.1.1/docs/PAIRING.md#speed-radar-and-plates).
 
 ## Install
 

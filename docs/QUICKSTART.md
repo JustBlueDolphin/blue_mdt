@@ -77,6 +77,8 @@ The tablet can rename existing police grades and change the amount Qbox pays eac
 
 ### Upgrade and check access
 
+Upgrading from v0.5.0 to v0.5.1 requires no database changes. Keep the new manifest and client files together. Check that **F11** opens the tablet once while on duty. If you use `blue_keybinds`, start it before `blue_mdt` and check the grouped entry in FiveM’s key bindings.
+
 Back up the database and replace the complete resource while it is stopped. Keep your own configuration.
 Version 0.5.0 automatically adds a nullable unique key to the reports table in migration 006. Existing records stay intact. Keep the new `cad` entry and merge your settings into the shipped config files. Review [Dispatch switches and role grants](DISPATCH.md) before enabling shared permissions. Restore the resource and database together if you roll back.
 
@@ -105,3 +107,5 @@ npm run build
 ```
 
 The build reads the local kit in `web/ui/kit` and replaces `web/build` and `server/dist/collab.js`. Restart the resource after deploying both outputs. The manifest serves only the built interface and required Lua files to players. See [the module API](MODULES.md) for the server and NUI interfaces.
+
+To check the source offline, run `npm test` in `web` for the dispatch board tests. From the resource root, run `lua5.4 web/test/keybinds.lua` for grouped controls and the ox_lib fallback.

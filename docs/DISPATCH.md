@@ -2,7 +2,7 @@
 
 **Made with AI** for Blue-Box. Existing map, framework and UI credits remain with their respective projects.
 
-The in-game MDT works on its own. Pair **blue_mdt 0.5.0** with **blue_dispatch 2.1.0** to use the live map and shared call workflow. No external website, account or additional radar resource is needed.
+The in-game MDT works on its own. Pair **blue_mdt 0.5.1** with **blue_dispatch 2.1.1** to use the live map and shared call workflow. No external website, account or additional radar resource is needed.
 
 ## Setup
 

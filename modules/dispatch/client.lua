@@ -1,4 +1,5 @@
 local nui = require 'client.nui'
+local addKeybind = require 'client.keybinds'
 local popup, seen, blips, points = nil, {}, {}, {}
 local opened, seeded, dirty = false, false, true
 local calls, zones, alerts = {}, {}, {}
@@ -42,13 +43,13 @@ RegisterNetEvent('blue_mdt:dispatch:waypoint', function(coords)
     if source ~= 65535 then return end
     SetNewWaypoint(coords.x, coords.y)
 end)
-lib.addKeybind({ name = 'blue_mdt_dispatch_waypoint', description = 'Dispatch: waypoint to latest call', defaultKey = 'G',
+addKeybind({ name = 'blue_mdt_dispatch_waypoint', description = 'Dispatch: waypoint to latest call', defaultKey = 'G',
     onPressed = function()
         if standDown() then return end
         if popup and not opened then request(popup.pending and 'alertWaypoint' or 'waypoint', { id = popup.id }) end
     end,
 })
-lib.addKeybind({ name = 'blue_mdt_dispatch_accept', description = 'Dispatch: respond to latest call', defaultKey = 'H',
+addKeybind({ name = 'blue_mdt_dispatch_accept', description = 'Dispatch: respond to latest call', defaultKey = 'H',
     onPressed = function(self)
         if standDown() then return end
         local call = popup

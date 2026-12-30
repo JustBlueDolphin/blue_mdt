@@ -6,10 +6,8 @@ use_experimental_fxv2_oal 'yes'
 
 name 'blue_mdt'
 description 'Public service MDT for department management, training, records, courts and live documents'
-version '0.5.0'
+version '0.5.1'
 
--- Optional Blue-Box grouping. Stock Qbox uses ox_lib's normal key mapping.
-client_script 'client/keybinds.lua'
 shared_script '@ox_lib/init.lua'
 
 client_script 'client/init.lua'
