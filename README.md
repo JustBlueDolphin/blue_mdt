@@ -6,9 +6,18 @@ A FiveM tablet for police, medical services, courts, defence and public administ
 
 [Download blue_mdt.zip](https://github.com/JustBlueDolphin/blue_mdt/releases/latest/download/blue_mdt.zip) · [Server installation](docs/QUICKSTART.md) · [How to use the MDT](docs/USAGE.md) · [Feature coverage](docs/FEATURES.md) · [Departments](docs/DEPARTMENTS.md)
 
-## Connect Dispatch
+## Live dispatch and shared reports in v0.5.0
 
-Pair this version with [blue_dispatch 2.1](https://github.com/JustBlueDolphin/blue_dispatch) for **Dispatch → Live dispatch**, shared incident reports, call updates and patrol radar alerts. Both resources can run independently. See the [pairing guide](docs/DISPATCH.md) for setup, role grants, stock Qbox plate checks and options for other resources.
+The MDT runs entirely in FiveM and works on its own. Pair it with [blue_dispatch v2.1.0](https://github.com/JustBlueDolphin/blue_dispatch/releases/tag/v2.1.0) to follow an incident from the first call to the finished report.
+
+| On duty | What to do |
+| --- | --- |
+| Check a call or find a unit | Open **F11 → Dispatch → Live dispatch**. Select a marker to see the call and its assigned units. The map refreshes every three seconds while the tab is active. Change assignments in `/cad`. |
+| Work the same incident | Choose **Call details → Start report**. Other authorised officers choose **Open report**. Newly attached responders join editable internal drafts as officers reopen or refresh them. |
+| Read comments and updates | **Dispatch updates** shows the latest 100 log entries alongside the report. Open calls refresh every ten seconds while the report is active. The officer's narrative stays separate. |
+| Issue a vehicle BOLO | Look up the exact plate in **Vehicles** and choose **New BOLO**. On clean Qbox with `qbx_vehicles`, the alert follows the registration ID through plate changes. |
+
+**Radar is included in Dispatch.** Its plate reader can flag vehicle BOLOs, active arrest warrants and missing driver licences for registered owners on stock Qbox. Confirm who is driving separately. Use `[` to toggle scanning and `]` to hold or release both readings. See [radar setup and controls](https://github.com/JustBlueDolphin/blue_dispatch/blob/v2.1.0/docs/PAIRING.md#speed-radar-and-plates).
 
 ## Install
 
@@ -18,9 +27,25 @@ Pair this version with [blue_dispatch 2.1](https://github.com/JustBlueDolphin/bl
 4. On first start, check migration and seeding messages. **Management → Department** lists job mappings. Use **Roles** to assign Supervisor or Command to people, then review **Permissions** for each role. A promotion in Qbox does not grant MDT permissions.
 5. Open the tablet with **F11** or `/mdt`. The [quick start](docs/QUICKSTART.md) covers the build for this distribution.
 
+### Connect Dispatch
+
+For a paired install, add these entries after the dependencies above. Skip any resource already started earlier in `server.cfg`.
+
+```cfg
+ensure qbx_vehicles
+ensure blue_mdt
+ensure blue_dispatch
+```
+
+Keep `cad` enabled in [config/modules.lua](config/modules.lua) and leave the separate built-in `dispatch` module off. Choose individual links in `dispatchIntegration` in [config/server.lua](config/server.lua) and `mdt` in Dispatch's `shared/config.lua`. Both sides must allow a link. To keep one report per author, set `shareReports = false` in the MDT.
+
+Dispatch uses local permissions by default. To share roles, first grant `cad.view` to responders and `cad.assign` to supervisors in **Management → Permissions**. Check each working department, including custom dispatcher jobs, before setting `mdt.permissions = 'required'` in Dispatch. This mode pauses Dispatch access if the MDT is unavailable. The [pairing guide](docs/DISPATCH.md) covers standalone operation, medical and bed links, and exports for other resources.
+
 ### Upgrading an existing department
 
-[Back up the database and resource together](docs/QUICKSTART.md#updating-an-existing-server) before starting this version. The first start converts existing grade-based access into named roles. Review assignments and choose an automatic base for new employees if needed. Converted departments start without one.
+[Back up the database and resource together](docs/QUICKSTART.md#updating-an-existing-server). Replace the complete resource and merge your settings into the supplied files. On first start, records migration 006 adds the shared-call key automatically. If one call already has several reports, **Open report** selects the oldest surviving one. The other reports and their access rules stay intact.
+
+Servers upgrading from grade-based access also convert to named roles. Review assignments and choose an automatic base for new employees if needed. Converted departments start without one.
 
 **Upgrading from a version with browser access?** This release runs entirely inside FiveM. Follow the [upgrade steps](docs/QUICKSTART.md#updating-an-existing-server) to remove the old service files, settings and any dedicated proxy route. Keep `web/build` for the in-game tablet.
 
@@ -45,7 +70,7 @@ Open the top-left menu for pages or press **Ctrl+K** to search. Drag tabs to reo
 
 ## Deployment notes
 
-The stock package includes built assets, editable sources and a local copy of the shared UI kit. It ships with Budget and Dispatch disabled. The Blue-Box server keeps its own module choices. Changing department templates does not add jobs, change pay or assign staff. Review local record sharing before using the tablet for confidential RP material.
+The stock package includes built assets, editable sources and a local copy of the shared UI kit. The live board is available when paired. Budget and the separate built-in Dispatch module start disabled. Changing department templates does not add jobs, change pay or assign staff. Review local record sharing before using the tablet for confidential RP material.
 
 People search can use the registered character phone number without a SIM provider. On clean stock Qbox, `qbx_vehicles` supports read-only registration checks and BOLOs tied to the registered vehicle. Full VIN records, vehicle-linked reports and the vehicle list on citizen files require a compatible `blue_vin` resource. Specialist integrations such as Blue garage holds, loans, vehicle security and city budgets depend on their own resources. See [Feature coverage](docs/FEATURES.md) for the conditions and limits.
 
